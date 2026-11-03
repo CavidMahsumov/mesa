@@ -168,6 +168,16 @@ public class RestaurantOrder
     }
 
 
+    // Növbə dəyişəndə açıq hesab başqa ofisianta keçir; yeməklər və məbləğ olduğu kimi qalır.
+    public void TransferTo(Guid waiterId)
+    {
+        EnsureOpen();
+        if (waiterId == Guid.Empty)
+            throw new ArgumentException("Ofisiant ID boş ola bilməz.", nameof(waiterId));
+
+        WaiterId = waiterId;
+    }
+
     public void Cancel()
     {
         EnsureOpen();

@@ -7,9 +7,9 @@ import { getCurrentUser } from '../auth/authApi'
 import { useAuthStore } from '../auth/authStore'
 import { useOrdersHub } from '../kitchen/useOrdersHub'
 import {
-  applyOrderDiscount, cancelOrder, cancelOrderItem, completeOrder, DiscountType, getOpenOrders, getServiceChargePercent,
+  applyOrderDiscount, cancelOrder, cancelOrderItem, completeOrder, DiscountType, getOpenOrders, getServiceChargePercent, getWaiters,
   isAddedLater, KitchenStatus, markOrderItemReady, orderErrorMessage, removeOrderDiscount, setOrderServiceCharge,
-  setServiceChargePercent, type DiscountTypeValue, type OpenOrder, type OpenOrderLine,
+  setServiceChargePercent, transferTable, type DiscountTypeValue, type OpenOrder, type OpenOrderLine, type WaiterOption,
 } from './ordersApi'
 import '../auth/DashboardPage.css'
 import './OrdersPage.css'
@@ -66,6 +66,7 @@ export default function OrdersPage() {
   const [discountOrderId, setDiscountOrderId] = useState<string | null>(null)
   const [paymentOrderId, setPaymentOrderId] = useState<string | null>(null)
   const [serviceSettingOpen, setServiceSettingOpen] = useState(false)
+  const [transferOrderId, setTransferOrderId] = useState<string | null>(null)
 
   const userQuery = useQuery({ queryKey: ['auth', 'me', token], queryFn: () => getCurrentUser(token), enabled: Boolean(token), retry: false })
   const isAdmin = userQuery.data?.roles.includes('Admin') ?? false
@@ -87,6 +88,13 @@ export default function OrdersPage() {
     retry: false,
   })
   const restaurantServicePercent = serviceSettingQuery.data ?? 0
+  // Ofisiant siyahısı yalnız ötürmə pəncərəsi açılanda yüklənir.
+  const waitersQuery = useQuery({
+    queryKey: ['order-waiters', token],
+    queryFn: () => getWaiters(token),
+    enabled: isAdmin && Boolean(transferOrderId),
+    retry: false,
+  })
 
   useEffect(() => {
     if (userQuery.isError) {
@@ -171,8 +179,17 @@ export default function OrdersPage() {
     },
     onError: fail('Servis faizini yadda saxlamaq alınmadı.'),
   })
+  const transferMutation = useMutation({
+    mutationFn: ({ order, waiter }: { order: OpenOrder; waiter: WaiterOption }) => transferTable(token, order.tableId, waiter.id),
+    onSuccess: (_, { order, waiter }) => {
+      setTransferOrderId(null)
+      setNotice({ text: `Masa ${order.tableNumber} ${waiter.fullName} adlı ofisianta ötürüldü.`, tone: 'success' })
+    },
+    onError: fail('Masanı ötürmək alınmadı.'),
+    onSettled: refetch,
+  })
   const busy = completeMutation.isPending || cancelOrderMutation.isPending || itemReadyMutation.isPending || cancelItemMutation.isPending
-    || serviceMutation.isPending || discountMutation.isPending || removeDiscountMutation.isPending
+    || serviceMutation.isPending || discountMutation.isPending || removeDiscountMutation.isPending || transferMutation.isPending
 
   const orders = useMemo(() => ordersQuery.data ?? [], [ordersQuery.data])
   const readyOrders = orders.filter((order) => orderState(order).canClose)
@@ -190,6 +207,7 @@ export default function OrdersPage() {
   // Pəncərə açıq ikən siyahı yenilənsə də, ən son məlumatla işləyirik.
   const discountOrder = orders.find((order) => order.id === discountOrderId) ?? null
   const paymentOrder = orders.find((order) => order.id === paymentOrderId) ?? null
+  const transferOrder = orders.find((order) => order.id === transferOrderId) ?? null
 
   const selectOrder = (orderId: string) => {
     setSelectedId(orderId)
@@ -293,6 +311,7 @@ export default function OrdersPage() {
                       onCancelItem={(item) => setConfirm({ kind: 'cancelItem', order: selected, item })}
                       onComplete={() => setPaymentOrderId(selected.id)}
                       onCancelOrder={() => setConfirm({ kind: 'cancelOrder', order: selected })}
+                      onTransfer={() => setTransferOrderId(selected.id)}
                       restaurantServicePercent={restaurantServicePercent}
                       onToggleService={() => serviceMutation.mutate({ order: selected, applied: !selected.serviceChargeApplied })}
                       onEditDiscount={() => setDiscountOrderId(selected.id)}
@@ -326,6 +345,20 @@ export default function OrdersPage() {
             busy={busy}
             onPay={(payment) => completeMutation.mutate({ order: paymentOrder, payment })}
             onClose={() => setPaymentOrderId(null)}
+          />
+        )}
+      </Dialog>
+
+      <Dialog open={Boolean(transferOrder)} onClose={() => !busy && setTransferOrderId(null)} fullWidth maxWidth="xs" slotProps={{ paper: { className: 'ord-dialog' } }}>
+        {transferOrder && (
+          <TransferDialog
+            key={transferOrder.id}
+            order={transferOrder}
+            waiters={waitersQuery.data}
+            loadError={waitersQuery.isError}
+            busy={busy}
+            onTransfer={(waiter) => transferMutation.mutate({ order: transferOrder, waiter })}
+            onClose={() => setTransferOrderId(null)}
           />
         )}
       </Dialog>
@@ -386,6 +419,7 @@ type OrderReceiptProps = {
   onCancelItem: (item: OpenOrderLine) => void
   onComplete: () => void
   onCancelOrder: () => void
+  onTransfer: () => void
   restaurantServicePercent: number
   onToggleService: () => void
   onEditDiscount: () => void
@@ -393,7 +427,7 @@ type OrderReceiptProps = {
 }
 
 function OrderReceipt({
-  order, now, busy, onClose, onMarkReady, onCancelItem, onComplete, onCancelOrder,
+  order, now, busy, onClose, onMarkReady, onCancelItem, onComplete, onCancelOrder, onTransfer,
   restaurantServicePercent, onToggleService, onEditDiscount, onOpenServiceSetting,
 }: OrderReceiptProps) {
   const { cooking, canClose, empty } = orderState(order)
@@ -410,6 +444,7 @@ function OrderReceipt({
           <h2>{order.waiterName}</h2>
           <small>Açılıb {clockTime(order.createdAt)} · {elapsed(order.createdAt, now)}</small>
         </div>
+        <button type="button" className="ord-transfer-chip" disabled={busy} onClick={onTransfer} title="Masanı başqa ofisianta ötür">⇄ Ötür</button>
       </header>
 
       <ol className="ord-steps" aria-label="Sifarişin mərhələləri">
@@ -739,6 +774,57 @@ function ServiceSettingDialog({ current, busy, onSave, onClose }: { current: num
       <div className="ord-confirm-actions">
         <button type="button" className="ord-secondary" onClick={onClose} disabled={busy}>Geri</button>
         <button type="submit" className="ord-primary" disabled={busy || !valid}>{busy ? 'Saxlanılır…' : 'Yadda saxla'}</button>
+      </div>
+    </form>
+  )
+}
+
+type TransferDialogProps = {
+  order: OpenOrder
+  waiters: WaiterOption[] | undefined
+  loadError: boolean
+  busy: boolean
+  onTransfer: (waiter: WaiterOption) => void
+  onClose: () => void
+}
+
+function TransferDialog({ order, waiters, loadError, busy, onTransfer, onClose }: TransferDialogProps) {
+  const [waiterId, setWaiterId] = useState<string | null>(null)
+  // Masanın indiki ofisiantı siyahıda göstərilmir.
+  const options = (waiters ?? []).filter((waiter) => waiter.id !== order.waiterId)
+  const chosen = options.find((waiter) => waiter.id === waiterId) ?? null
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (chosen && !busy) onTransfer(chosen)
+  }
+
+  return (
+    <form className="ord-confirm" onSubmit={submit}>
+      <span className="ord-confirm-mark ord-confirm-ok">⇄</span>
+      <h3>Masa {order.tableNumber} kimə keçsin?</h3>
+      <p>Hesab ({money(order.totalAmount)}) və bütün yeməklər yeni ofisianta keçir. {order.waiterName} bu masanı artıq görməyəcək.</p>
+
+      {loadError ? (
+        <p className="ord-field-error">Ofisiantların siyahısı yüklənmədi. Pəncərəni bağlayıb yenidən aç.</p>
+      ) : !waiters ? (
+        <div className="ord-transfer-loading"><span className="ord-spinner" /></div>
+      ) : options.length === 0 ? (
+        <p className="ord-field-hint">Başqa aktiv ofisiant yoxdur. Komanda bölməsindən ofisiant əlavə et.</p>
+      ) : (
+        <div className="ord-transfer-list" role="radiogroup" aria-label="Yeni ofisiant">
+          {options.map((waiter) => (
+            <button key={waiter.id} type="button" role="radio" aria-checked={waiter.id === waiterId} className={waiter.id === waiterId ? 'active' : ''} onClick={() => setWaiterId(waiter.id)}>
+              <i>{waiter.fullName.slice(0, 1).toLocaleUpperCase('az')}</i>
+              <span>{waiter.fullName}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="ord-confirm-actions">
+        <button type="button" className="ord-secondary" onClick={onClose} disabled={busy}>Geri</button>
+        <button type="submit" className="ord-primary" disabled={busy || !chosen}>{busy ? 'Ötürülür…' : chosen ? `Ötür → ${chosen.fullName.split(/\s+/)[0]}` : 'Ofisiant seç'}</button>
       </div>
     </form>
   )

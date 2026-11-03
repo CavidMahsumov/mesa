@@ -73,5 +73,18 @@ namespace Restaurant.Application.Features.Orders.Commands
             Guid tenantId,
             Guid orderId,
             CancellationToken cancellationToken = default);
+
+        Task<IReadOnlyList<WaiterOptionDto>> GetActiveWaitersAsync(
+            Guid tenantId,
+            CancellationToken cancellationToken = default);
+
+        // Masanın bütün açıq hesablarını başqa ofisianta keçirir; açıq hesab yoxdursa null.
+        // currentWaiterId verilibsə (ofisiant özü ötürür) və masa onun deyilsə UnauthorizedAccessException atılır.
+        Task<TableTransferredNotification?> TransferTableAsync(
+            Guid tenantId,
+            Guid tableId,
+            Guid toWaiterId,
+            Guid? currentWaiterId,
+            CancellationToken cancellationToken = default);
     }
 }

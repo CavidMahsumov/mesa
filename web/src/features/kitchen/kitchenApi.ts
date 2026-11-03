@@ -25,6 +25,8 @@ export type KitchenOrder = {
   id: string
   tableId: string
   tableNumber: number
+  // Köhnə backend göndərməyə bilər.
+  waiterId?: string
   waiterName: string
   status: number
   createdAt: string

@@ -260,6 +260,8 @@ button.ord-summary-card:hover { border-color: #b9c2a5; transform: translateY(-2p
   .ord-detail-open { position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-end; justify-content: center; padding: 40px 12px 0; background: rgba(16, 26, 23, 0.55); filter: none; }
   .ord-detail-open .ord-receipt { width: 100%; max-width: 520px; max-height: 100%; overflow-y: auto; }
   .ord-receipt-close { display: block; }
+  /* Sağ yuxarıdakı bağla düyməsinə yer saxlanır ki, ötür düyməsi onun üstünə düşməsin. */
+  .ord-receipt-head { padding-right: 44px; }
 }
 
 @media (max-width: 760px) {
@@ -275,3 +277,14 @@ button.ord-summary-card:hover { border-color: #b9c2a5; transform: translateY(-2p
   .ord-list { grid-template-columns: 1fr; }
   .ord-confirm-actions { grid-template-columns: 1fr; }
 }
+
+/* Masanı başqa ofisianta ötürmək */
+.ord-transfer-chip { align-self: flex-start; margin-left: auto; min-height: 34px; padding: 0 12px; border: 1px solid #d7dbcc; background: #fbfbf8; color: #293a30; font: 700 11px Inter, system-ui, sans-serif; letter-spacing: .3px; white-space: nowrap; cursor: pointer; transition: background .15s, border-color .15s; }
+.ord-transfer-chip:hover:not(:disabled) { border-color: #293a30; background: #f1f5e6; }
+.ord-transfer-chip:disabled { opacity: .5; cursor: default; }
+.ord-transfer-list { display: grid; gap: 6px; max-height: 280px; margin-top: 18px; overflow-y: auto; text-align: left; }
+.ord-transfer-list button { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 0 12px; border: 1px solid #e3e4dc; background: #fbfbf8; color: #293a30; font: 600 13px Inter, system-ui, sans-serif; cursor: pointer; }
+.ord-transfer-list button:hover { border-color: #b7c79a; }
+.ord-transfer-list button.active { border-color: #293a30; background: #293a30; color: #f7f5ed; }
+.ord-transfer-list i { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%; background: #d9e2bf; color: #1d2a24; font: 500 14px Georgia, serif; font-style: normal; }
+.ord-transfer-loading { display: flex; justify-content: center; padding: 24px 0 8px; }

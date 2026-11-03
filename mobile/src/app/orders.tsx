@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, {
@@ -12,7 +12,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useOrdersLive } from '@/features/orders/OrdersLiveProvider';
-import { ablative, isAddedLater, KitchenStatus, stationOf, upperAz, type OrderLine, type Station, type WaiterOrder } from '@/features/orders/ordersApi';
+import { ablative, isAddedLater, KitchenStatus, stationOf, upperAz, type OrderLine, type Station, type WaiterOption, type WaiterOrder } from '@/features/orders/ordersApi';
 
 const colors = {
   forest: '#1d2a24',
@@ -59,6 +59,7 @@ const stationLabel = (stations: Station[]) => stations.map((station) => `${stati
 
 export default function OrdersScreen() {
   const { orders, loading, error, live, servedIds, pickupCount, refresh, toggleServed, serviceChargePercent, setServiceCharge } = useOrdersLive();
+  const [transferOrder, setTransferOrder] = useState<WaiterOrder | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
@@ -140,7 +141,7 @@ export default function OrdersScreen() {
           <View style={styles.list}>
             {error ? <View style={styles.inlineError}><Text style={styles.inlineErrorText}>Son yeniləmə alınmadı. Siyahı köhnə ola bilər — aşağı çəkib yenilə.</Text></View> : null}
             {sortedOrders.map((order, index) => (
-              <OrderCard key={order.id} order={order} index={index} now={now} servedIds={servedIds} onToggleServed={toggleServed} restaurantServicePercent={serviceChargePercent} onSetServiceCharge={setServiceCharge} />
+              <OrderCard key={order.id} order={order} index={index} now={now} servedIds={servedIds} onToggleServed={toggleServed} restaurantServicePercent={serviceChargePercent} onSetServiceCharge={setServiceCharge} onTransfer={() => setTransferOrder(order)} />
             ))}
           </View>
         )}
@@ -150,6 +151,8 @@ export default function OrdersScreen() {
         <View><Text style={styles.newOrderLabel}>YENİ SİFARİŞ</Text><Text style={styles.newOrderTitle}>Masa seç</Text></View>
         <View style={styles.newOrderPlus}><Text style={styles.newOrderPlusText}>+</Text></View>
       </Pressable>
+
+      {transferOrder ? <TransferSheet key={transferOrder.id} order={transferOrder} onClose={() => setTransferOrder(null)} /> : null}
     </SafeAreaView>
   );
 }
@@ -211,7 +214,7 @@ function LegendStep({ icon, title, text, hot }: { icon: ReactNode; title: string
   );
 }
 
-function OrderCard({ order, index, now, servedIds, onToggleServed, restaurantServicePercent, onSetServiceCharge }: {
+function OrderCard({ order, index, now, servedIds, onToggleServed, restaurantServicePercent, onSetServiceCharge, onTransfer }: {
   order: WaiterOrder;
   index: number;
   now: number;
@@ -219,6 +222,7 @@ function OrderCard({ order, index, now, servedIds, onToggleServed, restaurantSer
   onToggleServed: (id: string) => void;
   restaurantServicePercent: number;
   onSetServiceCharge: (orderId: string, applied: boolean) => Promise<void>;
+  onTransfer: () => void;
 }) {
   const lines = [...order.items].sort((a, b) => lineOrder[lineStateOf(a, servedIds)] - lineOrder[lineStateOf(b, servedIds)]);
   const pickup = lines.filter((item) => lineStateOf(item, servedIds) === 'pickup').length;
@@ -256,16 +260,104 @@ function OrderCard({ order, index, now, servedIds, onToggleServed, restaurantSer
 
       {allServed ? <View style={styles.cardFooter}><Text style={styles.cardFooterText}>✓ Bütün yeməklər masadadır. Hesabı kassa bağlayacaq.</Text></View> : null}
 
-      <Pressable
-        onPress={() => router.push((`/menu?tableId=${encodeURIComponent(order.tableId)}&tableNumber=${order.tableNumber}`) as Href)}
-        accessibilityRole="button"
-        accessibilityLabel={`Masa ${order.tableNumber} hesabına yemək əlavə et`}
-        style={({ pressed }) => [styles.addMoreButton, pressed && styles.pressed]}
-      >
-        <Text style={styles.addMorePlus}>+</Text>
-        <Text style={styles.addMoreText}>Bu hesaba yemək əlavə et</Text>
-      </Pressable>
+      <View style={styles.cardActions}>
+        <Pressable
+          onPress={() => router.push((`/menu?tableId=${encodeURIComponent(order.tableId)}&tableNumber=${order.tableNumber}`) as Href)}
+          accessibilityRole="button"
+          accessibilityLabel={`Masa ${order.tableNumber} hesabına yemək əlavə et`}
+          style={({ pressed }) => [styles.addMoreButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.addMorePlus}>+</Text>
+          <Text style={styles.addMoreText}>Yemək əlavə et</Text>
+        </Pressable>
+        <Pressable
+          onPress={onTransfer}
+          accessibilityRole="button"
+          accessibilityLabel={`Masa ${order.tableNumber} başqa ofisianta ötürülsün`}
+          style={({ pressed }) => [styles.addMoreButton, styles.transferButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.transferIcon}>⇄</Text>
+          <Text style={styles.addMoreText}>Masanı ötür</Text>
+        </Pressable>
+      </View>
     </Animated.View>
+  );
+}
+
+// Növbə bitəndə ofisiant masanı (hesab və yeməklərlə birlikdə) başqa ofisianta verir.
+function TransferSheet({ order, onClose }: { order: WaiterOrder; onClose: () => void }) {
+  const { loadOtherWaiters, transferTable } = useOrdersLive();
+  const [waiters, setWaiters] = useState<WaiterOption[] | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const chosen = waiters?.find((waiter) => waiter.id === chosenId) ?? null;
+
+  useEffect(() => {
+    let active = true;
+    loadOtherWaiters()
+      .then((result) => { if (active) setWaiters(result); })
+      .catch((reason) => { if (active) setLoadError(reason instanceof Error ? reason.message : 'Ofisiantlar yüklənmədi.'); });
+    return () => { active = false; };
+  }, [loadOtherWaiters]);
+
+  const submit = async () => {
+    if (!chosen || busy) return;
+    setBusy(true);
+    try {
+      await transferTable(order.tableId, chosen.id);
+      onClose();
+      Alert.alert(`Masa ${order.tableNumber} ötürüldü`, `Hesab artıq ${chosen.fullName} adlı ofisiantdadır. O, telefonunda bildiriş aldı.`);
+    } catch (reason) {
+      setBusy(false);
+      Alert.alert('Masa ötürülmədi', reason instanceof Error ? reason.message : 'Yenidən cəhd et.');
+    }
+  };
+
+  return (
+    <Modal transparent animationType="slide" visible onRequestClose={() => { if (!busy) onClose(); }}>
+      <Pressable style={styles.sheetBackdrop} onPress={() => { if (!busy) onClose(); }} accessibilityLabel="Bağla" />
+      <SafeAreaView edges={['bottom']} style={styles.sheet}>
+        <View style={styles.sheetHandle} />
+        <Text style={styles.sheetEyebrow}>MASA {order.tableNumber} · {money(order.totalAmount)}</Text>
+        <Text style={styles.sheetTitle}>Masanı kimə ötürürsən?</Text>
+        <Text style={styles.sheetText}>Hesab və bütün yeməklər yeni ofisianta keçir. Masa sənin siyahından çıxacaq.</Text>
+
+        {loadError ? (
+          <Text style={styles.sheetError}>{loadError}</Text>
+        ) : !waiters ? (
+          <ActivityIndicator style={styles.sheetLoading} color="#64764f" />
+        ) : waiters.length === 0 ? (
+          <Text style={styles.sheetText}>Hazırda başqa aktiv ofisiant yoxdur. Admindən soruş.</Text>
+        ) : (
+          <ScrollView style={styles.sheetList} contentContainerStyle={styles.sheetListContent}>
+            {waiters.map((waiter) => {
+              const active = waiter.id === chosenId;
+              return (
+                <Pressable
+                  key={waiter.id}
+                  onPress={() => setChosenId(waiter.id)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: active }}
+                  style={({ pressed }) => [styles.waiterRow, active && styles.waiterRowActive, pressed && styles.pressed]}
+                >
+                  <View style={[styles.waiterAvatar, active && styles.waiterAvatarActive]}><Text style={styles.waiterAvatarText}>{waiter.fullName.slice(0, 1).toLocaleUpperCase('az')}</Text></View>
+                  <Text style={[styles.waiterName, active && styles.waiterNameActive]} numberOfLines={1}>{waiter.fullName}</Text>
+                  {active ? <Text style={styles.waiterCheck}>✓</Text> : null}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        )}
+
+        <View style={styles.sheetActions}>
+          <Pressable onPress={onClose} disabled={busy} accessibilityRole="button" style={({ pressed }) => [styles.sheetSecondary, pressed && styles.pressed]}><Text style={styles.sheetSecondaryText}>Geri</Text></Pressable>
+          <Pressable onPress={() => void submit()} disabled={!chosen || busy} accessibilityRole="button" style={({ pressed }) => [styles.sheetPrimary, (!chosen || busy) && styles.sheetPrimaryDisabled, pressed && styles.pressed]}>
+            {busy ? <ActivityIndicator color="#f7f5ed" /> : <Text style={styles.sheetPrimaryText}>{chosen ? `Ötür → ${chosen.fullName.split(/\s+/)[0]}` : 'Ofisiant seç'}</Text>}
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    </Modal>
   );
 }
 
@@ -476,7 +568,34 @@ const styles = StyleSheet.create({
   stationTagHot: { paddingVertical: 3, backgroundColor: colors.coral, color: '#fff', fontSize: 9 },
   stationTagDone: { color: '#a5aa9f' },
   addedTag: { alignSelf: 'flex-start', paddingHorizontal: 5, paddingVertical: 2, backgroundColor: '#edf0e5', color: '#5f7149', fontSize: 8, fontWeight: '700', letterSpacing: 0.6 },
-  addMoreButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderTopWidth: 1, borderTopColor: '#ecece6' },
+  cardActions: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#ecece6' },
+  addMoreButton: { flex: 1, minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  transferButton: { borderLeftWidth: 1, borderLeftColor: '#ecece6' },
+  transferIcon: { color: '#64764f', fontSize: 16, fontWeight: '700' },
+  sheetBackdrop: { flex: 1, backgroundColor: 'rgba(16, 26, 23, 0.55)' },
+  sheet: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 16, backgroundColor: colors.white },
+  sheetHandle: { alignSelf: 'center', width: 40, height: 4, marginBottom: 16, borderRadius: 2, backgroundColor: '#d9dbd2' },
+  sheetEyebrow: { color: '#849077', fontSize: 9, fontWeight: '700', letterSpacing: 1.4 },
+  sheetTitle: { marginTop: 8, color: colors.forest, fontFamily: 'Georgia', fontSize: 24 },
+  sheetText: { marginTop: 6, color: colors.muted, fontSize: 12, lineHeight: 18 },
+  sheetError: { marginTop: 14, padding: 10, backgroundColor: colors.coralSoft, color: '#8d4636', fontSize: 12 },
+  sheetLoading: { marginVertical: 28 },
+  sheetList: { maxHeight: 300, marginTop: 14 },
+  sheetListContent: { gap: 6 },
+  waiterRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.white },
+  waiterRowActive: { borderColor: colors.forest, backgroundColor: colors.forest },
+  waiterAvatar: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: '#edf0e5' },
+  waiterAvatarActive: { backgroundColor: colors.lime },
+  waiterAvatarText: { color: colors.forest, fontFamily: 'Georgia', fontSize: 15 },
+  waiterName: { flex: 1, color: colors.forest, fontSize: 14, fontWeight: '600' },
+  waiterNameActive: { color: '#f7f5ed' },
+  waiterCheck: { color: colors.lime, fontSize: 16, fontWeight: '700' },
+  sheetActions: { flexDirection: 'row', gap: 10, marginTop: 18 },
+  sheetSecondary: { flex: 1, minHeight: 50, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#d7dbcc' },
+  sheetSecondaryText: { color: colors.forest, fontSize: 13, fontWeight: '700' },
+  sheetPrimary: { flex: 1.5, minHeight: 50, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.forest },
+  sheetPrimaryDisabled: { backgroundColor: '#9aa193' },
+  sheetPrimaryText: { color: '#f7f5ed', fontSize: 13, fontWeight: '700' },
   addMorePlus: { color: colors.coral, fontSize: 18, fontWeight: '700' },
   addMoreText: { color: colors.forest, fontSize: 12, fontWeight: '700' },
   cardFooter: { paddingHorizontal: 12, paddingVertical: 10, backgroundColor: '#eef1e6' },

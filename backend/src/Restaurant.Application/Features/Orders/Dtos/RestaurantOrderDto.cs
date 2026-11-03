@@ -6,6 +6,7 @@ public sealed record RestaurantOrderDto(
     Guid Id,
     Guid TableId,
     int TableNumber,
+    Guid WaiterId,
     string WaiterName,
     OrderStatus Status,
     DateTimeOffset CreatedAt,

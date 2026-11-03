@@ -48,6 +48,26 @@ export type OrderItemReadyNotification = {
   stationIcon: string | null;
 };
 
+export type WaiterOption = { id: string; fullName: string };
+
+// Masa bir ofisiantdan digərinə keçəndə hər ikisinə gəlir.
+export type TableTransferredNotification = {
+  tableId: string;
+  tableNumber: number;
+  fromWaiterId: string;
+  fromWaiterName: string;
+  toWaiterId: string;
+  toWaiterName: string;
+};
+
+export function getWaiters(token: string) {
+  return apiRequest<WaiterOption[]>('/api/orders/waiters', token);
+}
+
+export function transferTable(token: string, tableId: string, waiterId: string) {
+  return apiSend<TableTransferredNotification>(`/api/orders/tables/${tableId}/transfer`, token, 'POST', { waiterId });
+}
+
 export type Station = { name: string; icon: string };
 
 // Köhnə backend stansiya göndərmirsə yemək əsas mətbəxdən gəlir.
