@@ -1,0 +1,265 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AppState, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
+import { router, usePathname, type Href } from 'expo-router';
+import Animated, { SlideInUp, SlideOutUp } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { HubConnectionBuilder, LogLevel, type HubConnection } from '@microsoft/signalr';
+import { API_BASE_URL } from '@/lib/api';
+import { clearSession, readSession } from '@/features/auth/authStorage';
+import { ablative, getMyOrders, getServiceChargePercent, KitchenStatus, setOrderServiceCharge, stationOf, upperAz, type OrderItemReadyNotification, type Station, type WaiterOrder } from './ordersApi';
+import { readServedIds, saveServedIds } from './servedStorage';
+
+type ReadyToast = { key: number; tableNumber: number; text: string; extra: number; station: Station };
+
+type OrdersLiveValue = {
+  orders: WaiterOrder[];
+  loading: boolean;
+  error: string;
+  live: boolean;
+  servedIds: ReadonlySet<string>;
+  // Mətbəxdə hazır olub, hələ masaya verilməyən yeməklərin sayı.
+  pickupCount: number;
+  refresh: () => Promise<void>;
+  toggleServed: (orderItemId: string) => void;
+  // Restoranın servis faizi; 0 olanda servis düyməsi gizlədilir.
+  serviceChargePercent: number;
+  setServiceCharge: (orderId: string, applied: boolean) => Promise<void>;
+};
+
+const OrdersLiveContext = createContext<OrdersLiveValue | null>(null);
+
+const POLL_WHEN_OFFLINE_MS = 20000;
+const NO_ORDERS: WaiterOrder[] = [];
+const NO_IDS: ReadonlySet<string> = new Set();
+
+export function OrdersLiveProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const [session, setSession] = useState<{ token: string; userId: string } | null>(null);
+  // Bütün məlumat tokenə bağlıdır ki, hesab dəyişəndə əvvəlki ofisiantın sifarişləri bir an belə görünməsin.
+  const [ordersState, setOrdersState] = useState<{ token: string; orders: WaiterOrder[] } | null>(null);
+  const [errorState, setErrorState] = useState<{ token: string; message: string } | null>(null);
+  const [liveToken, setLiveToken] = useState<string | null>(null);
+  const [servedState, setServedState] = useState<{ userId: string; ids: ReadonlySet<string> } | null>(null);
+  const [toast, setToast] = useState<ReadyToast | null>(null);
+  const [serviceChargeState, setServiceChargeState] = useState<{ token: string; percent: number } | null>(null);
+  const token = session?.token ?? null;
+  const userId = session?.userId ?? null;
+  const tokenRef = useRef<string | null>(null);
+
+  // Hər ekran dəyişəndə sessiyanı yoxlayırıq: giriş ekranında bağlantı bağlanır, girişdən sonra yenidən açılır.
+  useEffect(() => {
+    let active = true;
+    const pending = pathname === '/' ? Promise.resolve(null) : readSession();
+    pending.then((current) => {
+      if (!active) return;
+      setSession((previous) => {
+        if (!current
+          || new Date(current.expiresAt).getTime() <= Date.now()
+          || !current.roles.includes('Waiter')) return null;
+        return previous?.token === current.accessToken ? previous : { token: current.accessToken, userId: current.userId };
+      });
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [pathname]);
+
+  useEffect(() => { tokenRef.current = token; }, [token]);
+
+  const refresh = useCallback(async () => {
+    const requestToken = tokenRef.current;
+    if (!requestToken) return;
+    try {
+      const result = await getMyOrders(requestToken);
+      if (tokenRef.current !== requestToken) return;
+      setOrdersState({ token: requestToken, orders: result });
+      setErrorState(null);
+    } catch (reason) {
+      const status = reason instanceof Error && 'status' in reason ? Number((reason as Error & { status: number }).status) : 0;
+      if (status === 401) {
+        await clearSession();
+        router.replace('/');
+        return;
+      }
+      if (tokenRef.current !== requestToken) return;
+      setErrorState({ token: requestToken, message: reason instanceof Error ? reason.message : 'Sifarişləri yükləmək mümkün olmadı.' });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (token) void refresh();
+  }, [token, refresh]);
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    getServiceChargePercent(token)
+      .then((percent) => { if (active) setServiceChargeState({ token, percent }); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [token]);
+
+  const serviceChargePercent = token && serviceChargeState?.token === token ? serviceChargeState.percent : 0;
+
+  const setServiceCharge = useCallback(async (orderId: string, applied: boolean) => {
+    if (!token) return;
+    await setOrderServiceCharge(token, orderId, applied);
+    await refresh();
+  }, [token, refresh]);
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    readServedIds(userId)
+      .then((ids) => { if (active) setServedState({ userId, ids: new Set(ids) }); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [userId]);
+
+  useEffect(() => {
+    if (!token) return;
+    let disposed = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let toastKey = 0;
+    const connection: HubConnection = new HubConnectionBuilder()
+      .withUrl(API_BASE_URL + '/hubs/orders', { accessTokenFactory: () => token })
+      .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
+      .configureLogging(LogLevel.None)
+      .build();
+
+    connection.on('OrderItemReady', (notification: OrderItemReadyNotification) => {
+      Vibration.vibrate([0, 180, 90, 180]);
+      setToast((current) => ({
+        key: ++toastKey,
+        tableNumber: notification.tableNumber,
+        text: `${notification.quantity}× ${notification.menuItemName}`,
+        station: stationOf(notification),
+        // Bir neçə yemək ardıcıl hazır olanda köhnə bildirişi itirmirik, sayını göstəririk.
+        extra: current ? current.extra + 1 : 0,
+      }));
+      void refresh();
+    });
+    connection.onreconnecting(() => setLiveToken(null));
+    connection.onreconnected(() => { setLiveToken(token); void refresh(); });
+    connection.onclose(() => setLiveToken(null));
+
+    const start = async () => {
+      try {
+        await connection.start();
+        if (disposed) return;
+        setLiveToken(token);
+        void refresh();
+      } catch {
+        if (!disposed) retryTimer = setTimeout(() => void start(), 5000);
+      }
+    };
+    void start();
+
+    return () => {
+      disposed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      void connection.stop();
+    };
+  }, [token, refresh]);
+
+  const live = token !== null && liveToken === token;
+
+  // Canlı bağlantı qopanda siyahı köhnəlməsin deyə arabir özümüz yeniləyirik.
+  useEffect(() => {
+    if (!token || live) return;
+    const timer = setInterval(() => void refresh(), POLL_WHEN_OFFLINE_MS);
+    return () => clearInterval(timer);
+  }, [token, live, refresh]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refresh();
+    });
+    return () => subscription.remove();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const orders = token && ordersState?.token === token ? ordersState.orders : NO_ORDERS;
+  const error = token && errorState?.token === token ? errorState.message : '';
+  const loading = !(token && ordersState?.token === token) && !error;
+
+  // Bağlanmış sifarişlərin qeydləri nəzərə alınmır və növbəti yadda saxlamada silinir.
+  const servedIds = useMemo<ReadonlySet<string>>(() => {
+    if (!servedState || servedState.userId !== userId) return NO_IDS;
+    const openItemIds = new Set(orders.flatMap((order) => order.items.map((item) => item.id)));
+    return new Set([...servedState.ids].filter((id) => openItemIds.has(id)));
+  }, [servedState, userId, orders]);
+
+  const toggleServed = useCallback((orderItemId: string) => {
+    if (!userId) return;
+    const next = new Set(servedIds);
+    if (next.has(orderItemId)) next.delete(orderItemId);
+    else next.add(orderItemId);
+    setServedState({ userId, ids: next });
+    void saveServedIds(userId, [...next]).catch(() => undefined);
+  }, [servedIds, userId]);
+
+  const pickupCount = useMemo(() => orders.reduce((sum, order) => sum + order.items.filter((item) =>
+    item.kitchenStatus === KitchenStatus.Ready && !servedIds.has(item.id)).length, 0), [orders, servedIds]);
+
+  const value = useMemo<OrdersLiveValue>(() => ({
+    orders, loading, error, live, servedIds, pickupCount, refresh, toggleServed, serviceChargePercent, setServiceCharge,
+  }), [orders, loading, error, live, servedIds, pickupCount, refresh, toggleServed, serviceChargePercent, setServiceCharge]);
+
+  return (
+    <OrdersLiveContext.Provider value={value}>
+      {children}
+      {toast && token ? <ReadyToastBanner toast={toast} onOpen={() => { setToast(null); if (pathname !== '/orders') router.push('/orders' as Href); }} onClose={() => setToast(null)} /> : null}
+    </OrdersLiveContext.Provider>
+  );
+}
+
+export function useOrdersLive() {
+  const value = useContext(OrdersLiveContext);
+  if (!value) throw new Error('useOrdersLive OrdersLiveProvider daxilində istifadə olunmalıdır.');
+  return value;
+}
+
+function ReadyToastBanner({ toast, onOpen, onClose }: { toast: ReadyToast; onOpen: () => void; onClose: () => void }) {
+  const insets = useSafeAreaInsets();
+  const pickupPlace = ablative(toast.station.name);
+  return (
+    <Animated.View
+      key={toast.key}
+      entering={SlideInUp.springify().damping(16)}
+      exiting={SlideOutUp.duration(220)}
+      style={[styles.toastWrap, { top: insets.top + 8 }]}
+      pointerEvents="box-none"
+    >
+      <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Masa ${toast.tableNumber}: ${toast.text} hazırdır, ${pickupPlace} götür. Sifarişlərə bax.`} style={({ pressed }) => [styles.toast, pressed && styles.toastPressed]}>
+        <View style={styles.toastBell}><Text style={styles.toastBellText}>✓</Text></View>
+        <View style={styles.toastBody}>
+          <Text style={styles.toastEyebrow} numberOfLines={1}>{toast.station.icon} {upperAz(pickupPlace)} GÖTÜR · MASA {toast.tableNumber}</Text>
+          <Text style={styles.toastTitle} numberOfLines={1}>{toast.text} hazırdır</Text>
+          {toast.extra > 0 ? <Text style={styles.toastExtra}>+{toast.extra} yemək də hazırdır</Text> : null}
+        </View>
+        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Bildirişi bağla"><Text style={styles.toastClose}>×</Text></Pressable>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  toastWrap: { position: 'absolute', left: 12, right: 12, zIndex: 100, alignItems: 'center' },
+  toast: {
+    width: '100%', maxWidth: 520, minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 12,
+    paddingHorizontal: 14, paddingVertical: 12, borderLeftWidth: 4, borderLeftColor: '#db6c49', backgroundColor: '#1d2a24',
+    shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 10,
+  },
+  toastPressed: { opacity: 0.9 },
+  toastBell: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: '#d9e2bf' },
+  toastBellText: { color: '#1d2a24', fontSize: 20, fontWeight: '700' },
+  toastBody: { flex: 1 },
+  toastEyebrow: { color: '#e9a58e', fontSize: 9, fontWeight: '700', letterSpacing: 1.1 },
+  toastTitle: { marginTop: 4, color: '#f7f5ed', fontFamily: 'Georgia', fontSize: 17 },
+  toastExtra: { marginTop: 3, color: '#b4bdb0', fontSize: 10 },
+  toastClose: { color: '#b4bdb0', fontSize: 24, paddingHorizontal: 4 },
+});

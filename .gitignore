@@ -1,0 +1,23 @@
+# Asılılıqlar və build nəticələri
+node_modules/
+bin/
+obj/
+dist/
+.vs/
+*.user
+*.suo
+*.log
+
+# Şifrələr — yerli fayllar git-ə düşmür
+.env
+.env*.local
+backend/src/Restaurant.Api/appsettings.Development.json
+
+# Tanıtım videosunun hazır faylları
+promo-video/out/
+
+# Alt qovluqların köhnə (ilkin) git tarixçəsi — ehtiyat üçün saxlanılır
+.nested-git-backup/
+
+.DS_Store
+Thumbs.db

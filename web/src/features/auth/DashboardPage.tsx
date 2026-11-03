@@ -1,0 +1,287 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import type { FormEvent, PointerEvent } from 'react'
+import { Navigate, useNavigate } from 'react-router-dom'
+import AdminLayout from '../admin/AdminLayout'
+import { createTable, getCurrentUser, getTables, updateTable } from './authApi'
+import { useAuthStore } from './authStore'
+import type { RestaurantTable, TableWriteRequest } from './authTypes'
+import './DashboardPage.css'
+import './FloorMap.css'
+import './FloorMapControls.css'
+
+export default function DashboardPage() {
+  const navigate = useNavigate()
+  const session = useAuthStore((state) => state.session)
+  const queryClient = useQueryClient()
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null)
+  const [arrangeMode, setArrangeMode] = useState(false)
+  const [draggingTableId, setDraggingTableId] = useState<string | null>(null)
+  const [tablePositions, setTablePositions] = useState<Record<string, { x: number; y: number }>>({})
+  const [newTableNumber, setNewTableNumber] = useState('')
+  const [newTableCapacity, setNewTableCapacity] = useState('4')
+  const [managementMessage, setManagementMessage] = useState('')
+  const tablesQueryKey = ['tables', session?.accessToken] as const
+  const isAdmin = session?.roles.includes('Admin') ?? false
+  const clearSession = useAuthStore((state) => state.clearSession)
+  const currentUserQuery = useQuery({
+    queryKey: ['auth', 'me', session?.accessToken],
+    queryFn: () => getCurrentUser(session!.accessToken),
+    enabled: Boolean(session?.accessToken),
+    retry: false,
+  })
+  const tablesQuery = useQuery({
+    queryKey: tablesQueryKey,
+    queryFn: () => getTables(session!.accessToken),
+    enabled: Boolean(session?.accessToken && currentUserQuery.data),
+    retry: false,
+  })
+  const createTableMutation = useMutation({
+    mutationFn: (request: TableWriteRequest) => createTable(session!.accessToken, request),
+    onSuccess: (createdTable) => {
+      queryClient.setQueryData<RestaurantTable[]>(tablesQueryKey, (current) => [...(current ?? []), createdTable])
+      setSelectedTableId(createdTable.id)
+      setNewTableNumber(String(createdTable.number + 1))
+      setManagementMessage(`Masa ${createdTable.number} əlavə edildi.`)
+    },
+    onError: (error) => setManagementMessage(
+      error.message.toLowerCase().includes('already in use')
+        ? 'Bu masa nömrəsi artıq istifadə olunur.'
+        : 'Masanı əlavə etmək mümkün olmadı. Yenidən cəhd et.',
+    ),
+  })
+  const updateTableMutation = useMutation({
+    mutationFn: ({ tableId, request }: { tableId: string; request: TableWriteRequest }) =>
+      updateTable(session!.accessToken, tableId, request),
+    onSuccess: (updatedTable) => {
+      queryClient.setQueryData<RestaurantTable[]>(tablesQueryKey, (current) =>
+        current?.map((table) => table.id === updatedTable.id ? updatedTable : table),
+      )
+      setTablePositions((positions) => {
+        const next = { ...positions }
+        delete next[updatedTable.id]
+        return next
+      })
+      setManagementMessage(`Masa ${updatedTable.number} yeniləndi.`)
+    },
+    onError: (error, variables) => {
+      setTablePositions((positions) => {
+        const next = { ...positions }
+        delete next[variables.tableId]
+        return next
+      })
+      setManagementMessage(
+        error.message.toLowerCase().includes('already in use')
+          ? 'Bu masa nömrəsi artıq istifadə olunur.'
+          : 'Masa məlumatlarını yadda saxlamaq mümkün olmadı. Yenidən cəhd et.',
+      )
+    },
+  })
+
+  useEffect(() => {
+    if (currentUserQuery.isError) {
+      clearSession()
+      navigate('/login', { replace: true })
+    }
+  }, [clearSession, currentUserQuery.isError, navigate])
+
+  const tables = (tablesQuery.data ?? []).map((table) => {
+    const position = tablePositions[table.id]
+    return position ? { ...table, positionX: position.x, positionY: position.y } : table
+  })
+
+  const selectedTable = tables.find((table) => table.id === selectedTableId)
+  const availableSeats = tables.reduce((total, table) => total + table.capacity, 0)
+
+  const saveDraggedTable = () => {
+    if (!draggingTableId || !session?.accessToken) return
+    const table = tables.find((item) => item.id === draggingTableId)
+    const position = tablePositions[draggingTableId]
+    if (!table || !position) {
+      setDraggingTableId(null)
+      return
+    }
+    setManagementMessage(`Masa ${table.number} üçün yeni yer yadda saxlanır…`)
+    updateTableMutation.mutate({
+      tableId: table.id,
+      request: { number: table.number, capacity: table.capacity, positionX: position.x, positionY: position.y },
+    })
+    setDraggingTableId(null)
+  }
+
+  const handleCreateTable = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const number = Number(newTableNumber || (Math.max(0, ...tables.map((table) => table.number)) + 1))
+    const capacity = Number(newTableCapacity)
+    if (!Number.isInteger(number) || number <= 0 || !Number.isInteger(capacity) || capacity <= 0) {
+      setManagementMessage('Masa nömrəsi və oturacaq sayı müsbət tam ədəd olmalıdır.')
+      return
+    }
+    const candidates = Array.from({ length: 20 }, (_, index) => ({
+      x: 16 + (index % 5) * 17,
+      y: 25 + Math.floor(index / 5) * 19,
+    }))
+    const position = candidates.find((candidate) =>
+      tables.every((table) => Math.hypot(table.positionX - candidate.x, table.positionY - candidate.y) > 13),
+    ) ?? { x: 50, y: 50 }
+    setManagementMessage('')
+    createTableMutation.mutate({ number, capacity, positionX: position.x, positionY: position.y })
+  }
+
+  const handleUpdateTable = (table: RestaurantTable, request: TableWriteRequest) => {
+    setManagementMessage('')
+    updateTableMutation.mutate({ tableId: table.id, request })
+  }
+
+  const moveTable = (event: PointerEvent<HTMLDivElement>) => {
+    if (!arrangeMode || !draggingTableId) return
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const x = Math.max(7, Math.min(93, ((event.clientX - bounds.left) / bounds.width) * 100))
+    const y = Math.max(12, Math.min(88, ((event.clientY - bounds.top) / bounds.height) * 100))
+    setTablePositions((positions) => ({ ...positions, [draggingTableId]: { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) } }))
+  }
+
+  if (session?.roles.includes('Kitchen') && !isAdmin) {
+    return <Navigate to="/kitchen" replace />
+  }
+
+  if (currentUserQuery.isPending) {
+    return <main className="admin-loading">Məlumatlar hazırlanır…</main>
+  }
+
+  const user = currentUserQuery.data
+
+  return (
+    <AdminLayout crumb="Zal və masalar" crumbDetail="Ümumi baxış" topbarRight={<span>Zalın gündəlik görünüşü</span>}>
+        <div className="admin-content">
+          <p className="admin-eyebrow">RESTORANIN GÜNLÜK AXINI</p>
+          <h1>Xoş gəldin, {user?.fullName?.split(' ')[0] ?? 'komanda'}.</h1>
+          <p className="admin-intro">Restoranın gündəlik işlərini buradan idarə edə bilərsən.</p>
+          <div className="admin-summary-grid">
+            <article><span>AKTİV MASALAR</span><b>{tablesQuery.data?.length ?? '—'}</b><small>{tablesQuery.isError ? 'Masa siyahısı yüklənmədi' : 'Restoranın aktiv masaları'}</small></article>
+            <article><span>OTURACAQ YERLƏRİ</span><b>{tablesQuery.data ? availableSeats : '—'}</b><small>Bütün masalar üzrə</small></article>
+            <article><span>SEÇİLİ MASA</span><b>{selectedTable ? `Masa ${selectedTable.number}` : '—'}</b><small>{selectedTable ? `${selectedTable.capacity} nəfərlik` : 'Xəritədən masa seç'}</small></article>
+          </div>
+          <section className="tables-panel" aria-labelledby="tables-heading">
+            <div className="tables-panel-heading">
+              <div><p className="admin-eyebrow">MƏKANIN CANLI PLANI</p><h2 id="tables-heading">Zal planı</h2></div>
+              <div className="floor-map-heading-side">
+                <span className="floor-map-live"><i /> PLAN AKTİVDİR</span>
+                <span className="tables-total">{tables.length} masa</span>
+              </div>
+            </div>
+            {tablesQuery.isPending ? (
+              <p className="tables-message">Masalar yüklənir…</p>
+            ) : tablesQuery.isError ? (
+              <p className="tables-message tables-error">Masa siyahısı hazırda göstərilə bilmir. Bir az sonra yenidən yoxla.</p>
+            ) : (
+              <div className="floor-map-layout">
+                <div className="floor-map-main">
+                <div className="floor-map-legend"><span><i className="legend-table-dot" /> Aktiv masa</span><span>{arrangeMode ? 'Masanı basıb saxla və istədiyin yerə sürüşdür' : 'Masaya toxunaraq məlumatlarına bax'}</span></div>
+                <div className={`restaurant-floor-map ${arrangeMode ? 'restaurant-floor-map-arrange' : ''}`} aria-label="Restoranın masa planı" onPointerMove={moveTable} onPointerUp={() => { if (draggingTableId) saveDraggedTable() }} onPointerCancel={() => setDraggingTableId(null)}>
+                <div className="floor-window-rail"><i /><i /><i /><span>PƏNCƏRƏLƏR</span></div>
+                <div className="floor-service-counter"><span>BAR</span><i /><i /><i /><i /></div>
+                <div className="floor-walkway" aria-hidden="true"><span>KEÇİD</span></div>
+                <div className="floor-map-entrance"><span>GİRİŞ</span><i /></div>
+                {tables.map((table) => (
+                  <button
+                    className={`floor-table-node ${selectedTableId === table.id ? 'floor-table-node-selected' : ''} ${draggingTableId === table.id ? 'floor-table-node-dragging' : ''}`}
+                    key={table.id}
+                    type="button"
+                    style={{ left: `${table.positionX}%`, top: `${table.positionY}%` }}
+                    onClick={() => setSelectedTableId(table.id)}
+                    onPointerDown={(event) => {
+                      setSelectedTableId(table.id)
+                      if (arrangeMode) {
+                        event.preventDefault()
+                        event.currentTarget.setPointerCapture(event.pointerId)
+                        setDraggingTableId(table.id)
+                      }
+                    }}
+                    aria-pressed={selectedTableId === table.id}
+                    aria-label={`Masa ${table.number}, ${table.capacity} nəfərlik`}
+                    aria-grabbed={draggingTableId === table.id}
+                  >
+                    <span className={`floor-table-shape ${table.capacity > 4 ? 'floor-table-shape-large' : ''}`}>
+                      {Array.from({ length: Math.min(table.capacity, 8) }, (_, index) => {
+                        const angle = (index * 2 * Math.PI) / Math.min(table.capacity, 8)
+                        const radius = table.capacity > 4 ? 36 : 31
+                        const left = 50 + Math.cos(angle) * radius
+                        const top = 50 + Math.sin(angle) * radius
+                        return <i className="floor-table-seat" key={index} style={{ left: `${left}%`, top: `${top}%`, transform: 'translate(-50%, -50%)' }} />
+                      })}
+                      <b>{String(table.number).padStart(2, '0')}</b>
+                    </span>
+                    <span className="floor-table-label">{table.capacity} yer</span>
+                  </button>
+                ))}
+                {tables.length === 0 && <div className="floor-empty-map-message">İlk masanı sağ paneldən əlavə et.</div>}
+                </div>
+                <div className="floor-map-footer">
+                  <span><i /> {tables.length} aktiv masa</span>
+                  <span>{updateTableMutation.isPending ? 'Masa məlumatı saxlanılır…' : 'Dəyişikliklər yadda saxlanılır'}</span>
+                </div>
+                </div>
+                <aside className="floor-control-panel" aria-label="Masa idarəetmə paneli">
+                  <div className="floor-control-top"><span className="floor-control-icon">⌘</span><div><small>ZALIN TƏNZİMLƏNMƏSİ</small><h3>Masa düzülüşü</h3></div></div>
+                  <p className="floor-control-description">Masaları zal planında istədiyin yerə yerləşdir və məkanın görünüşünü özünə uyğun qur.</p>
+                  {isAdmin && <button className={`arrange-mode-toggle ${arrangeMode ? 'arrange-mode-active' : ''}`} type="button" onClick={() => { setArrangeMode((value) => !value); setDraggingTableId(null) }} aria-pressed={arrangeMode}>
+                    <span className="arrange-toggle-mark">{arrangeMode ? '✓' : '↔'}</span><span><b>{arrangeMode ? 'Zal düzülüşü aktivdir' : 'Düzülüşü dəyiş'}</b><small>{arrangeMode ? 'Sürüşdürərək masa yerini dəyiş' : 'Masaları sürüşdürməyi aç'}</small></span><i className="arrange-toggle-track"><i /></i>
+                  </button>}
+                  <div className="floor-panel-divider" />
+                  {selectedTable ? <TableDetailsEditor key={selectedTable.id} table={selectedTable} canEdit={isAdmin} saving={updateTableMutation.isPending} onSave={(request) => handleUpdateTable(selectedTable, request)} /> : <div className="floor-panel-empty"><span>◎</span><b>Masa seçilməyib</b><small>Məlumatına baxmaq üçün xəritədən masa seç.</small></div>}
+                  <div className="floor-panel-divider" />
+                  {isAdmin && <form className="floor-create-form" onSubmit={handleCreateTable}>
+                    <div className="floor-create-heading"><span>+</span><b>Yeni masa əlavə et</b></div>
+                    <label>Masa nömrəsi<input type="number" min="1" value={newTableNumber} placeholder={String(Math.max(0, ...tables.map((table) => table.number)) + 1)} onChange={(event) => setNewTableNumber(event.target.value)} /></label>
+                    <label>Oturacaq sayı<input type="number" min="1" max="20" value={newTableCapacity} onChange={(event) => setNewTableCapacity(event.target.value)} /></label>
+                    <button type="submit" disabled={createTableMutation.isPending}>{createTableMutation.isPending ? 'Əlavə olunur…' : 'Masa əlavə et'}</button>
+                  </form>}
+                  {managementMessage && <p className={`floor-management-message ${updateTableMutation.isError || createTableMutation.isError ? 'floor-management-error' : ''}`} role="status">{managementMessage}</p>}
+                  {arrangeMode && <p className="floor-drag-hint">✦ Masanın üzərində basıb saxla, sonra yeni yerə çək.</p>}
+                  {!isAdmin && <p className="floor-drag-hint">Masa düzülüşünü və məlumatlarını yalnız admin dəyişə bilər.</p>}
+                </aside>
+              </div>
+            )}
+          </section>
+        </div>
+    </AdminLayout>
+  )
+}
+
+type TableDetailsEditorProps = {
+  table: RestaurantTable
+  canEdit: boolean
+  saving: boolean
+  onSave: (request: TableWriteRequest) => void
+}
+
+function TableDetailsEditor({ table, canEdit, saving, onSave }: TableDetailsEditorProps) {
+  const [number, setNumber] = useState(String(table.number))
+  const [capacity, setCapacity] = useState(String(table.capacity))
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const parsedNumber = Number(number)
+    const parsedCapacity = Number(capacity)
+    if (!Number.isInteger(parsedNumber) || parsedNumber <= 0 || !Number.isInteger(parsedCapacity) || parsedCapacity <= 0) return
+    onSave({
+      number: parsedNumber,
+      capacity: parsedCapacity,
+      positionX: table.positionX,
+      positionY: table.positionY,
+    })
+  }
+
+  return (
+    <div className="floor-selected-details">
+      <div className="floor-selected-heading"><span className="selected-table-icon">{String(table.number).padStart(2, '0')}</span><div><small>SEÇİLMİŞ MASA</small><b>Masa {table.number}</b></div></div>
+      <div className="floor-coordinate-row"><span>X mövqeyi</span><b>{table.positionX.toFixed(1)}%</b><span>Y mövqeyi</span><b>{table.positionY.toFixed(1)}%</b></div>
+      {canEdit && <form className="floor-edit-form" onSubmit={submit}>
+        <label>Masa nömrəsi<input type="number" min="1" value={number} onChange={(event) => setNumber(event.target.value)} /></label>
+        <label>Oturacaq sayı<input type="number" min="1" max="20" value={capacity} onChange={(event) => setCapacity(event.target.value)} /></label>
+        <button type="submit" disabled={saving}>{saving ? 'Saxlanılır…' : 'Məlumatları saxla'}</button>
+      </form>}
+    </div>
+  )
+}
