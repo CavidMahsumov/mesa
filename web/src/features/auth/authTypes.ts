@@ -32,6 +32,12 @@ export type RestaurantTable = {
   positionX: number
   positionY: number
   isActive: boolean
+  // Masada açıq hesab varsa doldurulur; boş masada null / 0.
+  currentWaiterId?: string | null
+  currentWaiterName?: string | null
+  openOrderTotal?: number | null
+  openedAt?: string | null
+  cookingItemCount?: number
 }
 
 export type TableWriteRequest = Pick<RestaurantTable, 'number' | 'capacity' | 'positionX' | 'positionY'>

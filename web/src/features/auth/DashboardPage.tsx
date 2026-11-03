@@ -1,14 +1,29 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent, PointerEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import AdminLayout from '../admin/AdminLayout'
+import { useOrdersHub } from '../kitchen/useOrdersHub'
 import { createTable, getCurrentUser, getTables, updateTable } from './authApi'
 import { useAuthStore } from './authStore'
 import type { RestaurantTable, TableWriteRequest } from './authTypes'
 import './DashboardPage.css'
 import './FloorMap.css'
 import './FloorMapControls.css'
+
+const POLL_WHEN_OFFLINE_MS = 15000
+const money = (value: number) => `${value.toFixed(2)} ₼`
+const isOccupied = (table: RestaurantTable) => Boolean(table.currentWaiterId)
+// Bütün yeməkləri hazır olan dolu masa — admin hesabı bağlaya bilər.
+const isReadyToClose = (table: RestaurantTable) => isOccupied(table) && (table.cookingItemCount ?? 0) === 0
+
+function elapsedSince(value: string | null | undefined, now: number) {
+  if (!value) return '—'
+  const minutes = Math.max(0, Math.floor((now - new Date(value).getTime()) / 60000))
+  if (minutes < 1) return 'indicə'
+  if (minutes < 60) return `${minutes} dəq`
+  return `${Math.floor(minutes / 60)} saat ${minutes % 60} dəq`
+}
 
 export default function DashboardPage() {
   const navigate = useNavigate()
@@ -30,10 +45,15 @@ export default function DashboardPage() {
     enabled: Boolean(session?.accessToken),
     retry: false,
   })
+  const [now, setNow] = useState(() => Date.now())
+  // Sifariş açılanda/bağlananda zal planı canlı yenilənir; bağlantı yoxdursa, arabir sorğu edilir.
+  const refetchTables = useCallback(() => { void queryClient.invalidateQueries({ queryKey: ['tables'] }) }, [queryClient])
+  const live = useOrdersHub(isAdmin ? session?.accessToken : undefined, refetchTables)
   const tablesQuery = useQuery({
     queryKey: tablesQueryKey,
     queryFn: () => getTables(session!.accessToken),
     enabled: Boolean(session?.accessToken && currentUserQuery.data),
+    refetchInterval: live ? false : POLL_WHEN_OFFLINE_MS,
     retry: false,
   })
   const createTableMutation = useMutation({
@@ -85,6 +105,11 @@ export default function DashboardPage() {
     }
   }, [clearSession, currentUserQuery.isError, navigate])
 
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30000)
+    return () => clearInterval(timer)
+  }, [])
+
   const tables = (tablesQuery.data ?? []).map((table) => {
     const position = tablePositions[table.id]
     return position ? { ...table, positionX: position.x, positionY: position.y } : table
@@ -92,6 +117,9 @@ export default function DashboardPage() {
 
   const selectedTable = tables.find((table) => table.id === selectedTableId)
   const availableSeats = tables.reduce((total, table) => total + table.capacity, 0)
+  const occupiedTables = tables.filter(isOccupied)
+  const readyTables = tables.filter(isReadyToClose)
+  const openBillsTotal = occupiedTables.reduce((total, table) => total + (table.openOrderTotal ?? 0), 0)
 
   const saveDraggedTable = () => {
     if (!draggingTableId || !session?.accessToken) return
@@ -158,15 +186,15 @@ export default function DashboardPage() {
           <h1>Xoş gəldin, {user?.fullName?.split(' ')[0] ?? 'komanda'}.</h1>
           <p className="admin-intro">Restoranın gündəlik işlərini buradan idarə edə bilərsən.</p>
           <div className="admin-summary-grid">
-            <article><span>AKTİV MASALAR</span><b>{tablesQuery.data?.length ?? '—'}</b><small>{tablesQuery.isError ? 'Masa siyahısı yüklənmədi' : 'Restoranın aktiv masaları'}</small></article>
-            <article><span>OTURACAQ YERLƏRİ</span><b>{tablesQuery.data ? availableSeats : '—'}</b><small>Bütün masalar üzrə</small></article>
+            <article><span>DOLU MASALAR</span><b>{tablesQuery.data ? `${occupiedTables.length} / ${tables.length}` : '—'}</b><small>{tablesQuery.isError ? 'Masa siyahısı yüklənmədi' : `${tables.length - occupiedTables.length} masa boşdur · ${availableSeats} oturacaq`}</small></article>
+            <article><span>AÇIQ HESABLAR</span><b>{tablesQuery.data ? money(openBillsTotal) : '—'}</b><small>{readyTables.length > 0 ? `${readyTables.length} masa hesaba hazırdır` : 'Ödəniş gözləyən məbləğ'}</small></article>
             <article><span>SEÇİLİ MASA</span><b>{selectedTable ? `Masa ${selectedTable.number}` : '—'}</b><small>{selectedTable ? `${selectedTable.capacity} nəfərlik` : 'Xəritədən masa seç'}</small></article>
           </div>
           <section className="tables-panel" aria-labelledby="tables-heading">
             <div className="tables-panel-heading">
               <div><p className="admin-eyebrow">MƏKANIN CANLI PLANI</p><h2 id="tables-heading">Zal planı</h2></div>
               <div className="floor-map-heading-side">
-                <span className="floor-map-live"><i /> PLAN AKTİVDİR</span>
+                <span className={`floor-map-live ${live ? '' : 'floor-map-live-off'}`}><i /> {live ? 'CANLI YENİLƏNİR' : 'QOŞULUR…'}</span>
                 <span className="tables-total">{tables.length} masa</span>
               </div>
             </div>
@@ -177,7 +205,7 @@ export default function DashboardPage() {
             ) : (
               <div className="floor-map-layout">
                 <div className="floor-map-main">
-                <div className="floor-map-legend"><span><i className="legend-table-dot" /> Aktiv masa</span><span>{arrangeMode ? 'Masanı basıb saxla və istədiyin yerə sürüşdür' : 'Masaya toxunaraq məlumatlarına bax'}</span></div>
+                <div className="floor-map-legend"><span className="floor-legend-states"><span><i className="legend-table-dot" /> Boş</span><span><i className="legend-table-dot legend-occupied" /> Dolu</span><span><i className="legend-table-dot legend-ready" /> Hesaba hazır</span></span><span>{arrangeMode ? 'Masanı basıb saxla və istədiyin yerə sürüşdür' : 'Masaya toxunaraq məlumatlarına bax'}</span></div>
                 <div className={`restaurant-floor-map ${arrangeMode ? 'restaurant-floor-map-arrange' : ''}`} aria-label="Restoranın masa planı" onPointerMove={moveTable} onPointerUp={() => { if (draggingTableId) saveDraggedTable() }} onPointerCancel={() => setDraggingTableId(null)}>
                 <div className="floor-window-rail"><i /><i /><i /><span>PƏNCƏRƏLƏR</span></div>
                 <div className="floor-service-counter"><span>BAR</span><i /><i /><i /><i /></div>
@@ -185,7 +213,7 @@ export default function DashboardPage() {
                 <div className="floor-map-entrance"><span>GİRİŞ</span><i /></div>
                 {tables.map((table) => (
                   <button
-                    className={`floor-table-node ${selectedTableId === table.id ? 'floor-table-node-selected' : ''} ${draggingTableId === table.id ? 'floor-table-node-dragging' : ''}`}
+                    className={`floor-table-node ${isReadyToClose(table) ? 'floor-table-node-ready' : isOccupied(table) ? 'floor-table-node-occupied' : ''} ${selectedTableId === table.id ? 'floor-table-node-selected' : ''} ${draggingTableId === table.id ? 'floor-table-node-dragging' : ''}`}
                     key={table.id}
                     type="button"
                     style={{ left: `${table.positionX}%`, top: `${table.positionY}%` }}
@@ -199,7 +227,7 @@ export default function DashboardPage() {
                       }
                     }}
                     aria-pressed={selectedTableId === table.id}
-                    aria-label={`Masa ${table.number}, ${table.capacity} nəfərlik`}
+                    aria-label={`Masa ${table.number}, ${table.capacity} nəfərlik, ${isOccupied(table) ? `dolu — ${table.currentWaiterName ?? 'ofisiant'}, ${money(table.openOrderTotal ?? 0)}` : 'boş'}`}
                     aria-grabbed={draggingTableId === table.id}
                   >
                     <span className={`floor-table-shape ${table.capacity > 4 ? 'floor-table-shape-large' : ''}`}>
@@ -212,14 +240,16 @@ export default function DashboardPage() {
                       })}
                       <b>{String(table.number).padStart(2, '0')}</b>
                     </span>
-                    <span className="floor-table-label">{table.capacity} yer</span>
+                    <span className="floor-table-label">
+                      {isOccupied(table) ? <>{table.currentWaiterName?.split(' ')[0] ?? 'Dolu'} · <b>{money(table.openOrderTotal ?? 0)}</b></> : `${table.capacity} yer`}
+                    </span>
                   </button>
                 ))}
                 {tables.length === 0 && <div className="floor-empty-map-message">İlk masanı sağ paneldən əlavə et.</div>}
                 </div>
                 <div className="floor-map-footer">
                   <span><i /> {tables.length} aktiv masa</span>
-                  <span>{updateTableMutation.isPending ? 'Masa məlumatı saxlanılır…' : 'Dəyişikliklər yadda saxlanılır'}</span>
+                  <span>{updateTableMutation.isPending ? 'Masa məlumatı saxlanılır…' : `${occupiedTables.length} dolu · ${tables.length - occupiedTables.length} boş`}</span>
                 </div>
                 </div>
                 <aside className="floor-control-panel" aria-label="Masa idarəetmə paneli">
@@ -229,7 +259,7 @@ export default function DashboardPage() {
                     <span className="arrange-toggle-mark">{arrangeMode ? '✓' : '↔'}</span><span><b>{arrangeMode ? 'Zal düzülüşü aktivdir' : 'Düzülüşü dəyiş'}</b><small>{arrangeMode ? 'Sürüşdürərək masa yerini dəyiş' : 'Masaları sürüşdürməyi aç'}</small></span><i className="arrange-toggle-track"><i /></i>
                   </button>}
                   <div className="floor-panel-divider" />
-                  {selectedTable ? <TableDetailsEditor key={selectedTable.id} table={selectedTable} canEdit={isAdmin} saving={updateTableMutation.isPending} onSave={(request) => handleUpdateTable(selectedTable, request)} /> : <div className="floor-panel-empty"><span>◎</span><b>Masa seçilməyib</b><small>Məlumatına baxmaq üçün xəritədən masa seç.</small></div>}
+                  {selectedTable ? <TableDetailsEditor key={selectedTable.id} table={selectedTable} now={now} canEdit={isAdmin} saving={updateTableMutation.isPending} onSave={(request) => handleUpdateTable(selectedTable, request)} onOpenBill={() => navigate('/orders')} /> :<div className="floor-panel-empty"><span>◎</span><b>Masa seçilməyib</b><small>Məlumatına baxmaq üçün xəritədən masa seç.</small></div>}
                   <div className="floor-panel-divider" />
                   {isAdmin && <form className="floor-create-form" onSubmit={handleCreateTable}>
                     <div className="floor-create-heading"><span>+</span><b>Yeni masa əlavə et</b></div>
@@ -251,12 +281,14 @@ export default function DashboardPage() {
 
 type TableDetailsEditorProps = {
   table: RestaurantTable
+  now: number
   canEdit: boolean
   saving: boolean
   onSave: (request: TableWriteRequest) => void
+  onOpenBill: () => void
 }
 
-function TableDetailsEditor({ table, canEdit, saving, onSave }: TableDetailsEditorProps) {
+function TableDetailsEditor({ table, now, canEdit, saving, onSave, onOpenBill }: TableDetailsEditorProps) {
   const [number, setNumber] = useState(String(table.number))
   const [capacity, setCapacity] = useState(String(table.capacity))
 
@@ -276,6 +308,19 @@ function TableDetailsEditor({ table, canEdit, saving, onSave }: TableDetailsEdit
   return (
     <div className="floor-selected-details">
       <div className="floor-selected-heading"><span className="selected-table-icon">{String(table.number).padStart(2, '0')}</span><div><small>SEÇİLMİŞ MASA</small><b>Masa {table.number}</b></div></div>
+      {isOccupied(table) ? (
+        <div className={`floor-occupancy-card ${isReadyToClose(table) ? 'floor-occupancy-ready' : ''}`}>
+          <span className="floor-occupancy-status"><i /> {isReadyToClose(table) ? 'HESABA HAZIR' : `MƏTBƏXDƏ · ${table.cookingItemCount} yemək`}</span>
+          <dl>
+            <div><dt>Ofisiant</dt><dd>{table.currentWaiterName ?? '—'}</dd></div>
+            <div><dt>Açılıb</dt><dd>{elapsedSince(table.openedAt, now)} əvvəl</dd></div>
+            <div><dt>Hesab</dt><dd>{money(table.openOrderTotal ?? 0)}</dd></div>
+          </dl>
+          {canEdit && <button type="button" onClick={onOpenBill}>Hesaba bax →</button>}
+        </div>
+      ) : (
+        <div className="floor-occupancy-card floor-occupancy-free"><span className="floor-occupancy-status"><i /> BOŞ MASA</span><small>{table.capacity} nəfərlik · müştəri gözləyir</small></div>
+      )}
       <div className="floor-coordinate-row"><span>X mövqeyi</span><b>{table.positionX.toFixed(1)}%</b><span>Y mövqeyi</span><b>{table.positionY.toFixed(1)}%</b></div>
       {canEdit && <form className="floor-edit-form" onSubmit={submit}>
         <label>Masa nömrəsi<input type="number" min="1" value={number} onChange={(event) => setNumber(event.target.value)} /></label>

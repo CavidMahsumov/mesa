@@ -7,6 +7,8 @@ public sealed record TableDto(
     decimal PositionX,
     decimal PositionY,
     bool IsActive,
-    // Masada açıq hesab varsa, ona xidmət edən ofisiant; boş masada null.
     Guid? CurrentWaiterId = null,
-    string? CurrentWaiterName = null);
+    string? CurrentWaiterName = null,
+    decimal? OpenOrderTotal = null,
+    DateTimeOffset? OpenedAt = null,
+    int CookingItemCount = 0);

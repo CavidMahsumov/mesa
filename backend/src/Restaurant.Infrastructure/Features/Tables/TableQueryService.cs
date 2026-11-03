@@ -20,12 +20,12 @@ namespace Restaurant.Infrastructure.Features.Tables
         }
 
         public async Task<IReadOnlyList<TableDto>> GetForTenantAsync(Guid tenantId, CancellationToken cancellationToken = default)
-        {
+        {   
             var tables = await _dbContext.Tables
                 .AsNoTracking()
                 .Where(table => table.TenantId == tenantId && table.IsActive)
                 .OrderBy(table => table.Number)
-                .Select(table=>new TableDto(
+                .Select(table => new TableDto(
                    table.Id,
                    table.Number,
                    table.Capacity,
@@ -33,29 +33,45 @@ namespace Restaurant.Infrastructure.Features.Tables
                    table.PositionY,
                    table.IsActive,
                    null,
-                   null
+                   null,
+                   null,
+                   null,
+                   0
                     )).ToListAsync(cancellationToken);
 
-            // Masanın sahibi — onun ən köhnə açıq hesabını açan ofisiantdır.
             var openOrders = await _dbContext.RestaurantOrders
                 .AsNoTracking()
+                .Include(order => order.Items)
                 .Where(order => order.TenantId == tenantId && order.Status == OrderStatus.Open)
                 .OrderBy(order => order.CreatedAt)
-                .Select(order => new { order.TableId, order.WaiterId })
                 .ToListAsync(cancellationToken);
-            var waiterByTable = openOrders
+            var occupancyByTable = openOrders
                 .GroupBy(order => order.TableId)
-                .ToDictionary(group => group.Key, group => group.First().WaiterId);
+                .ToDictionary(group => group.Key, group => new
+                {
+                    group.First().WaiterId,
+                    OpenedAt = group.First().CreatedAt,
+                    Total = group.Sum(order => order.CalculateTotals().Total),
+                    Cooking = group.SelectMany(order => order.Items)
+                        .Count(item => !item.CancelledAt.HasValue && item.KitchenStatus != KitchenStatus.Ready),
+                });
 
-            var waiterIds = waiterByTable.Values.Distinct().ToArray();
+            var waiterIds = occupancyByTable.Values.Select(occupancy => occupancy.WaiterId).Distinct().ToArray();
             var waiterNames = await _dbContext.Users
                 .AsNoTracking()
                 .Where(user => user.TenantId == tenantId && waiterIds.Contains(user.Id))
                 .ToDictionaryAsync(user => user.Id, user => user.FullName, cancellationToken);
 
             return tables
-                .Select(table => waiterByTable.TryGetValue(table.Id, out var waiterId)
-                    ? table with { CurrentWaiterId = waiterId, CurrentWaiterName = waiterNames.GetValueOrDefault(waiterId) }
+                .Select(table => occupancyByTable.TryGetValue(table.Id, out var occupancy)
+                    ? table with
+                    {
+                        CurrentWaiterId = occupancy.WaiterId,
+                        CurrentWaiterName = waiterNames.GetValueOrDefault(occupancy.WaiterId),
+                        OpenOrderTotal = occupancy.Total,
+                        OpenedAt = occupancy.OpenedAt,
+                        CookingItemCount = occupancy.Cooking,
+                    }
                     : table)
                 .ToList();
         }

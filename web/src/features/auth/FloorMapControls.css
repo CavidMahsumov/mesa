@@ -59,3 +59,30 @@
 .floor-management-message{margin:0;padding:8px;border-radius:6px;color:#5e704a;background:#edf2e5;font-size:8px;line-height:1.5}
 .floor-management-error{color:#934b39;background:#faeee9}
 .floor-empty-map-message{position:absolute;top:50%;left:50%;padding:11px 14px;transform:translate(-50%,-50%);border:1px solid #e1e4d9;border-radius:7px;color:#747e68;background:rgba(255,254,250,.92);font-size:9px;white-space:nowrap}
+
+/* Masa doluluğu: boş — açıq yaşıl, dolu — narıncı, hesaba hazır — tünd yaşıl */
+.floor-map-live-off{color:#a07a4f}.floor-map-live-off i{background:#d1a36b;box-shadow:0 0 0 4px #f6ecdf}
+.floor-legend-states{display:flex;flex-wrap:wrap;gap:12px}.floor-legend-states>span{display:flex;align-items:center;gap:6px}
+.legend-occupied{border-color:#db6c49;background:#f8e3d8}.legend-ready{border-color:#4f6a36;background:#4f6a36}
+.floor-table-node-occupied .floor-table-shape{border-color:#e0a184;background:radial-gradient(circle at 35% 27%,#fffaf6,#f6dfd2)}
+.floor-table-node-occupied .floor-table-seat{border-color:#e0a184;background:#db6c49}
+.floor-table-node-occupied .floor-table-shape b{color:#9a4329}
+.floor-table-node-ready .floor-table-shape{border-color:#4f6a36;background:radial-gradient(circle at 35% 27%,#f6f9ee,#d7e2bf);animation:floor-ready-pulse 2.2s ease-in-out infinite}
+.floor-table-node-ready .floor-table-seat{border-color:#4f6a36;background:#4f6a36}
+.floor-table-node-ready .floor-table-shape b{color:#2f4320}
+.floor-table-node-occupied .floor-table-label,.floor-table-node-ready .floor-table-label{color:#3d4636;white-space:nowrap}
+.floor-table-label b{font-weight:700;font-variant-numeric:tabular-nums}
+.floor-occupancy-card{grid-column:1/-1;display:grid;gap:8px;padding:11px 12px;border:1px solid #efd3c4;background:#fdf6f1}
+.floor-occupancy-ready{border-color:#c3d1a6;background:#f3f6ea}
+.floor-occupancy-free{border-color:#e3e4dc;background:#fbfbf8}
+.floor-occupancy-free small{color:#8a8f84;font-size:9px}
+.floor-occupancy-status{display:flex;align-items:center;gap:6px;color:#a2482c;font-size:7px;font-weight:700;letter-spacing:1px}
+.floor-occupancy-status i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.floor-occupancy-ready .floor-occupancy-status{color:#3f5a28}.floor-occupancy-free .floor-occupancy-status{color:#7c9161}
+.floor-occupancy-card dl{display:grid;gap:5px;margin:0}
+.floor-occupancy-card dl>div{display:flex;justify-content:space-between;gap:10px;font-size:10px}
+.floor-occupancy-card dt{color:#868b80}.floor-occupancy-card dd{margin:0;color:#2b3a2f;font-weight:600;font-variant-numeric:tabular-nums}
+.floor-occupancy-card button{min-height:32px;border:0;background:#1d2a24;color:#f4f2eb;font:600 10px Inter,system-ui,sans-serif;cursor:pointer}
+.floor-occupancy-card button:hover{background:#2c3d33}
+@keyframes floor-ready-pulse{0%,100%{box-shadow:0 4px 10px rgba(54,66,47,.12),0 0 0 0 rgba(79,106,54,.35)}50%{box-shadow:0 4px 10px rgba(54,66,47,.12),0 0 0 7px rgba(79,106,54,0)}}
+@media (prefers-reduced-motion:reduce){.floor-table-node-ready .floor-table-shape{animation:none}}
