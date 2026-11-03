@@ -4,6 +4,7 @@ using Restaurant.Application.Features.Orders.Dtos;
 using Restaurant.Domain.Entities;
 using Restaurant.Domain.Enums;
 using Restaurant.Infrastructure.Features.Stations;
+using Restaurant.Infrastructure.Identity;
 using Restaurant.Infrastructure.Persistence;
 using System;
 using System.Collections.Generic;
@@ -70,6 +71,7 @@ namespace Restaurant.Infrastructure.Features.Orders
                     order.Id,
                     order.TableId,
                     tableNumbers[order.TableId],
+                    order.WaiterId,
                     waiterNames[order.WaiterId],
                     order.Status,
                     order.CreatedAt,
@@ -291,6 +293,75 @@ namespace Restaurant.Infrastructure.Features.Orders
             await _dbContext.SaveChangesAsync(cancellationToken);
             return true;
         }
+
+        public async Task<IReadOnlyList<WaiterOptionDto>> GetActiveWaitersAsync(
+            Guid tenantId,
+            CancellationToken cancellationToken = default) =>
+            await ActiveWaitersQuery(tenantId)
+                .OrderBy(user => user.FullName)
+                .Select(user => new WaiterOptionDto(user.Id, user.FullName))
+                .ToListAsync(cancellationToken);
+
+        public async Task<TableTransferredNotification?> TransferTableAsync(
+            Guid tenantId,
+            Guid tableId,
+            Guid toWaiterId,
+            Guid? currentWaiterId,
+            CancellationToken cancellationToken = default)
+        {
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable, cancellationToken);
+            try
+            {
+                var orders = await _dbContext.RestaurantOrders
+                    .Where(x => x.TenantId == tenantId && x.TableId == tableId && x.Status == OrderStatus.Open)
+                    .OrderBy(x => x.CreatedAt)
+                    .ToListAsync(cancellationToken);
+                if (orders.Count == 0) return null;
+
+                // Masanın sahibi — ən köhnə açıq hesabın ofisiantı (TableQueryService ilə eyni qayda).
+                var fromWaiterId = orders[0].WaiterId;
+                if (currentWaiterId.HasValue && currentWaiterId.Value != fromWaiterId)
+                    throw new UnauthorizedAccessException("Yalnız öz masanı ötürə bilərsən.");
+                if (toWaiterId == fromWaiterId)
+                    throw new InvalidOperationException("Masa artıq bu ofisiantdadır.");
+
+                var toWaiterName = await ActiveWaitersQuery(tenantId)
+                    .Where(user => user.Id == toWaiterId)
+                    .Select(user => user.FullName)
+                    .SingleOrDefaultAsync(cancellationToken)
+                    ?? throw new InvalidOperationException("Seçilən ofisiant tapılmadı və ya aktiv deyil.");
+                var fromWaiterName = await _dbContext.Users
+                    .Where(user => user.Id == fromWaiterId && user.TenantId == tenantId)
+                    .Select(user => user.FullName)
+                    .SingleOrDefaultAsync(cancellationToken) ?? "Ofisiant";
+                var tableNumber = await _dbContext.Tables
+                    .Where(table => table.Id == tableId && table.TenantId == tenantId)
+                    .Select(table => table.Number)
+                    .SingleAsync(cancellationToken);
+
+                foreach (var order in orders)
+                    order.TransferTo(toWaiterId);
+
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+
+                return new TableTransferredNotification(
+                    tableId, tableNumber, fromWaiterId, fromWaiterName, toWaiterId, toWaiterName);
+            }
+            catch
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                throw;
+            }
+        }
+
+        private IQueryable<ApplicationUser> ActiveWaitersQuery(Guid tenantId) =>
+            from user in _dbContext.Users
+            join userRole in _dbContext.UserRoles on user.Id equals userRole.UserId
+            join role in _dbContext.Roles on userRole.RoleId equals role.Id
+            where user.TenantId == tenantId && user.IsActive && role.Name == "Waiter"
+            select user;
 
         private Task<RestaurantOrder?> FindOpenOrderAsync(
             Guid tenantId,

@@ -28,6 +28,15 @@ export const cancelOrder = (token: string, orderId: string) =>
 export const cancelOrderItem = (token: string, orderItemId: string) =>
   authorizedRequest<void>(token, `/api/orders/items/${orderItemId}/cancel`, 'POST')
 
+export type WaiterOption = { id: string; fullName: string }
+
+export const getWaiters = (token: string) =>
+  authorizedRequest<WaiterOption[]>(token, '/api/orders/waiters')
+
+// Masanın açıq hesabı (yeməklər, məbləğ) olduğu kimi başqa ofisianta keçir.
+export const transferTable = (token: string, tableId: string, waiterId: string) =>
+  authorizedRequest<{ tableNumber: number; toWaiterName: string }>(token, `/api/orders/tables/${tableId}/transfer`, 'POST', { waiterId })
+
 // Domen qaydalarının ingiliscə mesajlarını admin üçün başa düşülən dilə çeviririk.
 const knownMessages: [string, string][] = [
   ['must be ready before completing', 'Hesabı bağlamaq üçün bütün yeməklər hazır olmalıdır.'],
@@ -36,6 +45,9 @@ const knownMessages: [string, string][] = [
   ['only an open order can be modified', 'Bu sifariş artıq bağlanıb və ya ləğv olunub.'],
   ['already cancelled', 'Bu yemək artıq ləğv olunub.'],
   ['kartın cəmi', 'Hesabın məbləği dəyişib — məbləği yoxlayıb yenidən bağla.'],
+  ['artıq bu ofisiantdadır', 'Masa artıq bu ofisiantdadır.'],
+  ['ofisiant tapılmadı', 'Seçilən ofisiant artıq aktiv deyil — başqasını seç.'],
+  ['açıq hesab yoxdur', 'Bu masanın hesabı artıq bağlanıb. Siyahı yeniləndi.'],
 ]
 
 export function orderErrorMessage(error: unknown, fallback: string) {

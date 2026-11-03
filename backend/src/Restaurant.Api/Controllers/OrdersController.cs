@@ -265,6 +265,51 @@ namespace Restaurant.Api.Controllers
             return NoContent();
         }
 
+        [HttpGet("waiters")]
+        [Authorize(Roles = "Admin,Waiter")]
+        public async Task<IActionResult> GetWaiters(CancellationToken cancellationToken)
+        {
+            if (!TryGetTenantId(out var tenantId)) return Forbid();
+            return Ok(await _orderCommandService.GetActiveWaitersAsync(tenantId, cancellationToken));
+        }
+
+        // Admin istənilən masanı, ofisiant yalnız öz masasını başqa ofisianta ötürür.
+        [HttpPost("tables/{tableId:guid}/transfer")]
+        [Authorize(Roles = "Admin,Waiter")]
+        public async Task<IActionResult> TransferTable(
+            Guid tableId,
+            [FromBody] TransferTableRequest request,
+            CancellationToken cancellationToken)
+        {
+            if (!TryGetTenantId(out var tenantId) || !TryGetUserId(out var userId)) return Forbid();
+            Guid? currentWaiterId = User.IsInRole("Admin") ? null : userId;
+
+            try
+            {
+                var notification = await _orderCommandService.TransferTableAsync(
+                    tenantId, tableId, request.WaiterId, currentWaiterId, cancellationToken);
+                if (notification is null)
+                    return NotFound(new { message = "Bu masada açıq hesab yoxdur." });
+
+                await NotifyKitchenAsync(tenantId);
+                await _ordersHub.Clients
+                    .Groups(
+                        OrdersHub.WaiterGroup(tenantId, notification.FromWaiterId),
+                        OrdersHub.WaiterGroup(tenantId, notification.ToWaiterId))
+                    .SendAsync("TableTransferred", notification, CancellationToken.None);
+
+                return Ok(notification);
+            }
+            catch (UnauthorizedAccessException exception)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = exception.Message });
+            }
+            catch (InvalidOperationException exception)
+            {
+                return Conflict(new { message = exception.Message });
+            }
+        }
+
         // Mətbəx ekranı bu siqnalı alanda açıq sifarişləri yenidən yükləyir.
         private Task NotifyKitchenAsync(Guid tenantId) =>
             _ordersHub.Clients
@@ -294,4 +339,6 @@ namespace Restaurant.Api.Controllers
     public sealed record SetServiceChargeRequest(bool Applied);
 
     public sealed record ApplyDiscountRequest(DiscountType Type, decimal Value);
+
+    public sealed record TransferTableRequest(Guid WaiterId);
 }

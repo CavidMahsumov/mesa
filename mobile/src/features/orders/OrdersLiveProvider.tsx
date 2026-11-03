@@ -1,12 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AppState, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
+import { Alert, AppState, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 import { router, usePathname, type Href } from 'expo-router';
 import Animated, { SlideInUp, SlideOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HubConnectionBuilder, LogLevel, type HubConnection } from '@microsoft/signalr';
 import { API_BASE_URL } from '@/lib/api';
 import { clearSession, readSession } from '@/features/auth/authStorage';
-import { ablative, getMyOrders, getServiceChargePercent, KitchenStatus, setOrderServiceCharge, stationOf, upperAz, type OrderItemReadyNotification, type Station, type WaiterOrder } from './ordersApi';
+import {
+  ablative, getMyOrders, getServiceChargePercent, getWaiters, KitchenStatus, setOrderServiceCharge, stationOf, transferTable as transferTableRequest, upperAz,
+  type OrderItemReadyNotification, type Station, type TableTransferredNotification, type WaiterOption, type WaiterOrder,
+} from './ordersApi';
 import { readServedIds, saveServedIds } from './servedStorage';
 
 type ReadyToast = { key: number; tableNumber: number; text: string; extra: number; station: Station };
@@ -24,6 +27,9 @@ type OrdersLiveValue = {
   // Restoranın servis faizi; 0 olanda servis düyməsi gizlədilir.
   serviceChargePercent: number;
   setServiceCharge: (orderId: string, applied: boolean) => Promise<void>;
+  // Masanı ötürmək üçün digər aktiv ofisiantlar (özün siyahıda olmursan).
+  loadOtherWaiters: () => Promise<WaiterOption[]>;
+  transferTable: (tableId: string, waiterId: string) => Promise<TableTransferredNotification>;
 };
 
 const OrdersLiveContext = createContext<OrdersLiveValue | null>(null);
@@ -45,6 +51,9 @@ export function OrdersLiveProvider({ children }: { children: ReactNode }) {
   const token = session?.token ?? null;
   const userId = session?.userId ?? null;
   const tokenRef = useRef<string | null>(null);
+  const userIdRef = useRef<string | null>(null);
+  // Özümüzün ötürdüyü masalar — onlar üçün ayrıca bildiriş göstərmirik.
+  const ownTransfersRef = useRef<Set<string>>(new Set());
 
   // Hər ekran dəyişəndə sessiyanı yoxlayırıq: giriş ekranında bağlantı bağlanır, girişdən sonra yenidən açılır.
   useEffect(() => {
@@ -63,6 +72,7 @@ export function OrdersLiveProvider({ children }: { children: ReactNode }) {
   }, [pathname]);
 
   useEffect(() => { tokenRef.current = token; }, [token]);
+  useEffect(() => { userIdRef.current = userId; }, [userId]);
 
   const refresh = useCallback(async () => {
     const requestToken = tokenRef.current;
@@ -105,6 +115,25 @@ export function OrdersLiveProvider({ children }: { children: ReactNode }) {
     await refresh();
   }, [token, refresh]);
 
+  const loadOtherWaiters = useCallback(async () => {
+    if (!token) return [];
+    const waiters = await getWaiters(token);
+    return waiters.filter((waiter) => waiter.id !== userId);
+  }, [token, userId]);
+
+  const transferTable = useCallback(async (tableId: string, waiterId: string) => {
+    if (!token) throw new Error('Sessiya bitib, yenidən daxil ol.');
+    ownTransfersRef.current.add(tableId);
+    try {
+      const result = await transferTableRequest(token, tableId, waiterId);
+      await refresh();
+      return result;
+    } finally {
+      // Canlı bildiriş cavabdan bir az gec gələ bilər.
+      setTimeout(() => ownTransfersRef.current.delete(tableId), 5000);
+    }
+  }, [token, refresh]);
+
   useEffect(() => {
     if (!userId) return;
     let active = true;
@@ -136,6 +165,16 @@ export function OrdersLiveProvider({ children }: { children: ReactNode }) {
         extra: current ? current.extra + 1 : 0,
       }));
       void refresh();
+    });
+    connection.on('TableTransferred', (notification: TableTransferredNotification) => {
+      void refresh();
+      if (ownTransfersRef.current.has(notification.tableId)) return;
+      if (notification.toWaiterId === userIdRef.current) {
+        Vibration.vibrate([0, 180, 90, 180]);
+        Alert.alert(`Masa ${notification.tableNumber} artıq səndədir`, `${notification.fromWaiterName} masanı sənə ötürdü. Hesab və yeməklər Sifarişlərim bölməsindədir.`);
+      } else if (notification.fromWaiterId === userIdRef.current) {
+        Alert.alert(`Masa ${notification.tableNumber} ötürüldü`, `Admin bu masanı ${notification.toWaiterName} adlı ofisianta verdi.`);
+      }
     });
     connection.onreconnecting(() => setLiveToken(null));
     connection.onreconnected(() => { setLiveToken(token); void refresh(); });
@@ -206,8 +245,8 @@ export function OrdersLiveProvider({ children }: { children: ReactNode }) {
     item.kitchenStatus === KitchenStatus.Ready && !servedIds.has(item.id)).length, 0), [orders, servedIds]);
 
   const value = useMemo<OrdersLiveValue>(() => ({
-    orders, loading, error, live, servedIds, pickupCount, refresh, toggleServed, serviceChargePercent, setServiceCharge,
-  }), [orders, loading, error, live, servedIds, pickupCount, refresh, toggleServed, serviceChargePercent, setServiceCharge]);
+    orders, loading, error, live, servedIds, pickupCount, refresh, toggleServed, serviceChargePercent, setServiceCharge, loadOtherWaiters, transferTable,
+  }), [orders, loading, error, live, servedIds, pickupCount, refresh, toggleServed, serviceChargePercent, setServiceCharge, loadOtherWaiters, transferTable]);
 
   return (
     <OrdersLiveContext.Provider value={value}>
