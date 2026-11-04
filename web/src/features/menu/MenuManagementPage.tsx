@@ -30,7 +30,7 @@ ModuleRegistry.registerModules([ClientSideRowModelModule])
 const gridTheme = themeQuartz.withParams({
   backgroundColor: '#fbfbf8', foregroundColor: '#30372f', headerBackgroundColor: '#f4f5ef',
   borderColor: '#e5e6de', rowHoverColor: '#f4f5ef', accentColor: '#6f8058',
-  fontFamily: 'Inter, system-ui, sans-serif', fontSize: 13, headerFontSize: 11,
+  fontFamily: 'Inter, system-ui, sans-serif', fontSize: 14, headerFontSize: 12,
 })
 
 const blankCategory: MenuCategoryWriteRequest = { name: '', sortOrder: 1, description: null, stationId: null }
