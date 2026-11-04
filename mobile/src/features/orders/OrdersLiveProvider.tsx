@@ -4,8 +4,8 @@ import { router, usePathname, type Href } from 'expo-router';
 import Animated, { SlideInUp, SlideOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HubConnectionBuilder, LogLevel, type HubConnection } from '@microsoft/signalr';
-import { API_BASE_URL } from '@/lib/api';
-import { clearSession, readSession } from '@/features/auth/authStorage';
+import { API_BASE_URL, latestToken } from '@/lib/api';
+import { clearSession, isSessionUsable, readSession } from '@/features/auth/authStorage';
 import {
   ablative, getMyOrders, getServiceChargePercent, getWaiters, KitchenStatus, setOrderServiceCharge, stationOf, transferTable as transferTableRequest, upperAz,
   type OrderItemReadyNotification, type Station, type TableTransferredNotification, type WaiterOption, type WaiterOrder,
@@ -62,10 +62,11 @@ export function OrdersLiveProvider({ children }: { children: ReactNode }) {
     pending.then((current) => {
       if (!active) return;
       setSession((previous) => {
-        if (!current
-          || new Date(current.expiresAt).getTime() <= Date.now()
-          || !current.roles.includes('Waiter')) return null;
-        return previous?.token === current.accessToken ? previous : { token: current.accessToken, userId: current.userId };
+        if (!isSessionUsable(current) || !current.roles.includes('Waiter')) return null;
+        // Token yeniləndikdə köhnə token yenisinə çevrilir — sessiya eyni qalır, siyahı yenidən yüklənmir.
+        return previous && latestToken(previous.token) === current.accessToken
+          ? previous
+          : { token: current.accessToken, userId: current.userId };
       });
     }).catch(() => undefined);
     return () => { active = false; };
@@ -149,7 +150,7 @@ export function OrdersLiveProvider({ children }: { children: ReactNode }) {
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let toastKey = 0;
     const connection: HubConnection = new HubConnectionBuilder()
-      .withUrl(API_BASE_URL + '/hubs/orders', { accessTokenFactory: () => token })
+      .withUrl(API_BASE_URL + '/hubs/orders', { accessTokenFactory: () => latestToken(token) })
       .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
       .configureLogging(LogLevel.None)
       .build();

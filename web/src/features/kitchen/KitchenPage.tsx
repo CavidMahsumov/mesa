@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { getCurrentUser } from '../auth/authApi'
+import { getCurrentUser, logout as endSession } from '../auth/authApi'
 import { useAuthStore } from '../auth/authStore'
 import { getStations, KITCHEN_STATION, stationLabel, type Station } from '../team/teamApi'
 import { errorStatus, getOpenOrders, isAddedLater, KitchenStatus, markOrderItemReady, waitStartOf, type KitchenOrder, type KitchenOrderLine } from './kitchenApi'
@@ -226,7 +226,7 @@ export default function KitchenPage() {
   }
 
   const logout = () => {
-    clearSession()
+    void endSession()
     navigate('/login', { replace: true })
   }
 

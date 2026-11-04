@@ -1,5 +1,6 @@
-using System.IdentityModel.Tokens.Jwt;
+﻿using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,7 @@ public sealed class AuthService : IAuthService
     private readonly string _audience;
     private readonly string _signingKey;
     private readonly int _accessTokenMinutes;
+    private readonly int _refreshTokenDays;
 
     public AuthService(
         RestaurantDbContext dbContext,
@@ -42,13 +44,20 @@ public sealed class AuthService : IAuthService
             throw new InvalidOperationException("JWT signing key must be at least 32 bytes long.");
         }
 
-        var configuredTokenMinutes = configuration["Jwt:AccessTokenMinutes"];
-        _accessTokenMinutes = int.TryParse(configuredTokenMinutes, out var tokenMinutes)
+        _accessTokenMinutes = int.TryParse(configuration["Jwt:AccessTokenMinutes"], out var tokenMinutes)
             ? tokenMinutes
-            : 30;
+            : 15;
         if (_accessTokenMinutes <= 0)
         {
             throw new InvalidOperationException("JWT access-token duration must be greater than zero.");
+        }
+
+        _refreshTokenDays = int.TryParse(configuration["Jwt:RefreshTokenDays"], out var refreshDays)
+            ? refreshDays
+            : 14;
+        if (_refreshTokenDays <= 0)
+        {
+            throw new InvalidOperationException("Refresh-token duration must be greater than zero.");
         }
     }
 
@@ -65,13 +74,12 @@ public sealed class AuthService : IAuthService
         var normalizedEmail = _userManager.NormalizeEmail(request.Email.Trim());
         if (normalizedEmail is null)
         {
-            return null;    
+            return null;
         }
 
         var tenant = await _dbContext.Tenants
             .AsNoTracking()
             .SingleOrDefaultAsync(t => t.RestaurantCode == restaurantCode && t.IsActive);
-
         if (tenant is null)
         {
             return null;
@@ -82,7 +90,6 @@ public sealed class AuthService : IAuthService
                 u.TenantId == tenant.Id
                 && u.NormalizedEmail == normalizedEmail
                 && u.IsActive);
-
         if (user is null)
         {
             return null;
@@ -92,20 +99,95 @@ public sealed class AuthService : IAuthService
             user,
             request.Password,
             lockoutOnFailure: true);
-
         if (!passwordCheck.Succeeded)
         {
             return null;
         }
 
+        return await IssueTokensAsync(user, replacing: null);
+    }
+
+    public async Task<LoginResponse?> RefreshAsync(string refreshToken)
+    {
+        if (string.IsNullOrWhiteSpace(refreshToken))
+        {
+            return null;
+        }
+
+        var tokenHash = HashToken(refreshToken);
+        var stored = await _dbContext.RefreshTokens.SingleOrDefaultAsync(x => x.TokenHash == tokenHash);
+        if (stored is null)
+        {
+            return null;
+        }
+
+        if (stored.RevokedAt.HasValue)
+        {
+            // Artıq istifadə olunmuş token yenidən gəlib — oğurlanmış ola bilər. Bütün sessiyalar bağlanır.
+            await RevokeAllForUserAsync(stored.UserId);
+            return null;
+        }
+
+        if (stored.ExpiresAt <= DateTimeOffset.UtcNow)
+        {
+            return null;
+        }
+
+        // Rol və aktivlik bazadan təzədən oxunur ki, admin dəyişiklikləri yeni access token-ə düşsün.
+        var user = await _userManager.Users.SingleOrDefaultAsync(u => u.Id == stored.UserId && u.IsActive);
+        if (user is null)
+        {
+            return null;
+        }
+
+        var tenantActive = await _dbContext.Tenants.AnyAsync(t => t.Id == user.TenantId && t.IsActive);
+        if (!tenantActive)
+        {
+            return null;
+        }
+
+        return await IssueTokensAsync(user, replacing: stored);
+    }
+
+    public async Task LogoutAsync(string refreshToken)
+    {
+        if (string.IsNullOrWhiteSpace(refreshToken))
+        {
+            return;
+        }
+
+        var tokenHash = HashToken(refreshToken);
+        var stored = await _dbContext.RefreshTokens.SingleOrDefaultAsync(x => x.TokenHash == tokenHash);
+        if (stored is null || stored.RevokedAt.HasValue)
+        {
+            return;
+        }
+
+        stored.RevokedAt = DateTimeOffset.UtcNow;
+        await _dbContext.SaveChangesAsync();
+    }
+
+    public Task RevokeAllForUserAsync(Guid userId)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return _dbContext.RefreshTokens
+            .Where(x => x.UserId == userId && x.RevokedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevokedAt, now));
+    }
+
+    private async Task<LoginResponse> IssueTokensAsync(ApplicationUser user, RefreshToken? replacing)
+    {
         var roles = await _userManager.GetRolesAsync(user);
-        var expiresAt = DateTimeOffset.UtcNow.AddMinutes(_accessTokenMinutes);
+        var now = DateTimeOffset.UtcNow;
+        var expiresAt = now.AddMinutes(_accessTokenMinutes);
+        var email = user.Email ?? string.Empty;
+
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
-            new(JwtRegisteredClaimNames.Email, user.Email ?? request.Email.Trim()),
+            new(JwtRegisteredClaimNames.Email, email),
             new(ClaimTypes.Name, user.FullName),
-            new("tenant_id", tenant.Id.ToString())
+            new("tenant_id", user.TenantId.ToString())
         };
         claims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
 
@@ -117,18 +199,43 @@ public sealed class AuthService : IAuthService
             issuer: _issuer,
             audience: _audience,
             claims: claims,
-            notBefore: DateTime.UtcNow,
+            notBefore: now.UtcDateTime,
             expires: expiresAt.UtcDateTime,
             signingCredentials: credentials);
 
         var accessToken = new JwtSecurityTokenHandler().WriteToken(token);
+
+        // Təsadüfi 64 bayt — klientə özü, bazaya hash-i gedir.
+        var refreshToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+        var storedToken = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            TokenHash = HashToken(refreshToken),
+            CreatedAt = now,
+            ExpiresAt = now.AddDays(_refreshTokenDays)
+        };
+        _dbContext.RefreshTokens.Add(storedToken);
+
+        if (replacing is not null)
+        {
+            replacing.RevokedAt = now;
+            replacing.ReplacedByTokenId = storedToken.Id;
+        }
+
+        await _dbContext.SaveChangesAsync();
 
         return new LoginResponse(
             accessToken,
             expiresAt,
             user.Id,
             user.FullName,
-            user.Email ?? request.Email.Trim(),
-            roles.ToArray());
+            email,
+            roles.ToArray(),
+            refreshToken,
+            storedToken.ExpiresAt);
     }
+
+    private static string HashToken(string token) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 }

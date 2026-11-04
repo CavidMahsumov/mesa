@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Restaurant.Application.Features.Auth;
 using Restaurant.Domain.Enums;
 using Restaurant.Infrastructure.Features.Stations;
 using Restaurant.Infrastructure.Identity;
@@ -11,8 +12,7 @@ using System.Security.Claims;
 
 namespace Restaurant.Api.Controllers;
 
-// Komanda: hər istifadəçinin tam bir rolu var (Admin, Waiter, Kitchen).
-// Bar işçisi = Kitchen + StationId.
+
 [ApiController]
 [Route("api/staff")]
 [Authorize(Roles = "Admin")]
@@ -25,11 +25,13 @@ public sealed class StaffController : ControllerBase
 
     private readonly RestaurantDbContext _db;
     private readonly UserManager<ApplicationUser> _users;
+    private readonly IAuthService _auth;
 
-    public StaffController(RestaurantDbContext db, UserManager<ApplicationUser> users)
+    public StaffController(RestaurantDbContext db, UserManager<ApplicationUser> users, IAuthService auth)
     {
         _db = db;
         _users = users;
+        _auth = auth;
     }
 
     [HttpGet]
@@ -162,7 +164,8 @@ public sealed class StaffController : ControllerBase
         user.IsActive = request.IsActive;
         var updated = await _users.UpdateAsync(user);
         if (!updated.Succeeded) return BadRequest(new { message = JoinErrors(updated) });
-
+        if (!request.IsActive)
+            await _auth.RevokeAllForUserAsync(user.Id);
         return Ok(await GetStaffAsync(tenantId, user.Id, ct));
     }
 
@@ -190,6 +193,7 @@ public sealed class StaffController : ControllerBase
             if (!removed.Succeeded) return BadRequest(new { message = JoinErrors(removed) });
         }
         var added = await _users.AddPasswordAsync(user, request.Password);
+        await _auth.RevokeAllForUserAsync(user.Id);
         if (!added.Succeeded) return BadRequest(new { message = JoinErrors(added) });
 
         return NoContent();

@@ -6,4 +6,6 @@ public sealed record LoginResponse(
     Guid UserId,
     string FullName,
     string Email,
-    string[] Roles);
+    string[] Roles,
+    string RefreshToken,
+    DateTimeOffset RefreshTokenExpiresAt);

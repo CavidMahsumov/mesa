@@ -11,6 +11,9 @@ export type LoginResponse = {
   fullName: string
   email: string
   roles: string[]
+  // Köhnə sessiyalarda olmaya bilər — onda 401-də yenidən giriş tələb olunur.
+  refreshToken?: string
+  refreshTokenExpiresAt?: string
 }
 
 export type CurrentUser = {

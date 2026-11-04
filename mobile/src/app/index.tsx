@@ -13,7 +13,7 @@ import {
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { login } from '@/features/auth/authApi';
-import { readSession, saveSession } from '@/features/auth/authStorage';
+import { isSessionUsable, readSession, saveSession } from '@/features/auth/authStorage';
 
 const colors = {
   forest: '#1d2a24',
@@ -37,7 +37,7 @@ export default function LoginScreen() {
   useEffect(() => {
     let active = true;
     readSession().then((session) => {
-      if (active && session && new Date(session.expiresAt).getTime() > Date.now()) {
+      if (active && isSessionUsable(session)) {
         router.replace('/tables');
       }
     }).catch(() => undefined);

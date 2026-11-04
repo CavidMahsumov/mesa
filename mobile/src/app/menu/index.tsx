@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, Alert } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { clearSession, readSession } from '@/features/auth/authStorage';
+import { clearSession, isSessionUsable, readSession } from '@/features/auth/authStorage';
 import { getMenu, type MenuCategory, type MenuItem } from '@/features/menu/menuApi';
 import { useOrdersLive } from '@/features/orders/OrdersLiveProvider';
 import type { CreateOrderResult } from '@/features/orders/ordersApi';
@@ -55,7 +55,7 @@ export default function MenuScreen() {
     setError('');
     try {
       const session = await readSession();
-      if (!session || new Date(session.expiresAt).getTime() <= Date.now()) {
+      if (!isSessionUsable(session)) {
         await clearSession();
         router.replace('/');
         return;
@@ -116,7 +116,7 @@ export default function MenuScreen() {
     setSubmitting(true);
     try {
       const session = await readSession();
-      if (!session || new Date(session.expiresAt).getTime() <= Date.now()) {
+      if (!isSessionUsable(session)) {
         await clearSession();
         router.replace('/');
         return;
