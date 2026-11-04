@@ -11,8 +11,8 @@ import {
 } from 'react-native';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { apiRequest } from '@/lib/api';
-import { clearSession, readSession, type MobileSession } from '@/features/auth/authStorage';
+import { apiRequest, logout as endSession } from '@/lib/api';
+import { clearSession, isSessionUsable, readSession, type MobileSession } from '@/features/auth/authStorage';
 import { useOrdersLive } from '@/features/orders/OrdersLiveProvider';
 
 type RestaurantTable = {
@@ -40,7 +40,7 @@ export default function TablesScreen() {
     setError('');
     try {
       const currentSession = await readSession();
-      if (!currentSession || new Date(currentSession.expiresAt).getTime() <= Date.now()) {
+      if (!isSessionUsable(currentSession)) {
         await clearSession();
         router.replace('/');
         return;
@@ -80,7 +80,7 @@ export default function TablesScreen() {
   };
 
   const logout = async () => {
-    await clearSession();
+    await endSession();
     router.replace('/');
   };
 

@@ -24,11 +24,21 @@ public class RestaurantDbContext
     public DbSet<RestaurantOrder> RestaurantOrders => Set<RestaurantOrder>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<Station> Stations => Set<Station>();
-
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
 
+        modelBuilder.Entity<RefreshToken>(entity =>
+        {
+            entity.Property(x => x.TokenHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(x => x.TokenHash).IsUnique();
+            entity.HasIndex(x => x.UserId);
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
         // Hazırlama məntəqələri (Bar, Qəlyan...). Əsas mətbəx = StationId null.
         modelBuilder.Entity<Station>(entity =>
         {

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
-import { getCurrentUser } from '../auth/authApi'
+import { getCurrentUser, logout as endSession } from '../auth/authApi'
 import { useAuthStore } from '../auth/authStore'
 import '../auth/DashboardPage.css'
 import './AdminLayout.css'
@@ -41,7 +41,6 @@ type AdminLayoutProps = {
 export default function AdminLayout({ crumb, crumbDetail, topbarRight, badges, children }: AdminLayoutProps) {
   const navigate = useNavigate()
   const session = useAuthStore((state) => state.session)
-  const clearSession = useAuthStore((state) => state.clearSession)
   const token = session?.accessToken ?? ''
   const userQuery = useQuery({ queryKey: ['auth', 'me', token], queryFn: () => getCurrentUser(token), enabled: Boolean(token), retry: false })
   const user = userQuery.data
@@ -49,7 +48,7 @@ export default function AdminLayout({ crumb, crumbDetail, topbarRight, badges, c
   const fullName = user?.fullName ?? session?.fullName ?? 'Komanda'
 
   const logout = () => {
-    clearSession()
+    void endSession()
     navigate('/login', { replace: true })
   }
 

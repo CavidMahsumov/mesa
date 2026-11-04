@@ -1,6 +1,6 @@
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
 import { useEffect, useRef, useState } from 'react'
-import { apiBaseUrl } from '../auth/authApi'
+import { apiBaseUrl, currentAccessToken } from '../auth/authApi'
 
 // Mətbəx qrupuna qoşulur və "OrdersChanged" siqnalı gələndə onOrdersChanged çağırılır.
 export function useOrdersHub(token: string | undefined, onOrdersChanged: () => void) {
@@ -14,7 +14,7 @@ export function useOrdersHub(token: string | undefined, onOrdersChanged: () => v
     let disposed = false
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     const connection = new HubConnectionBuilder()
-      .withUrl(`${apiBaseUrl}/hubs/orders`, { accessTokenFactory: () => token })
+      .withUrl(`${apiBaseUrl}/hubs/orders`, { accessTokenFactory: () => currentAccessToken(token) })
       .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
       .configureLogging(LogLevel.None)
       .build()
