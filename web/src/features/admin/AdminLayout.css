@@ -1,18 +1,18 @@
 /* Bütün admin səhifələri üçün vahid yan menyu: hər bölmənin adı və qısa izahı görünür. */
-.adm-sidebar { position: sticky; top: 0; height: 100vh; min-height: 0; overflow-y: auto; }
+.adm-sidebar { position: sticky; top: 0; height: calc(100vh / var(--app-zoom-active, 1)); min-height: 0; overflow-y: auto; }
 .adm-nav { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .adm-nav-group .admin-nav-caption { margin: 24px 10px 8px; }
 .adm-nav-item { display: flex; align-items: center; gap: 12px; padding: 10px; border-left: 3px solid transparent; color: #b7beb4; text-decoration: none; transition: background .15s, color .15s; }
 .adm-nav-item:hover { background: #26352d; color: #f7f5ed; }
 .adm-nav-item.active { border-left-color: #d9e2bf; background: #33443a; color: #f7f5ed; }
-.adm-nav-icon { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; background: #28372f; color: #d5dfb7; font: 600 15px Georgia, serif; }
+.adm-nav-icon { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; background: #28372f; color: #d5dfb7; font: 600 16px Georgia, serif; }
 .adm-nav-item.active .adm-nav-icon { background: #d9e2bf; color: #1d2a24; }
 .adm-nav-text { min-width: 0; }
 .adm-nav-text b, .adm-nav-text small { display: block; }
-.adm-nav-text b { font-size: 12px; font-weight: 600; }
-.adm-nav-text small { margin-top: 2px; color: #85917f; font-size: 9px; }
+.adm-nav-text b { font-size: 13px; font-weight: 600; }
+.adm-nav-text small { margin-top: 2px; color: #85917f; font-size: 11px; }
 .adm-nav-item.active .adm-nav-text small { color: #a9b5a4; }
-.adm-nav-badge { display: grid; place-items: center; min-width: 20px; height: 20px; margin-left: auto; padding: 0 6px; border-radius: 10px; background: #db6c49; color: #fff; font-size: 10px; font-style: normal; font-weight: 700; }
+.adm-nav-badge { display: grid; place-items: center; min-width: 20px; height: 20px; margin-left: auto; padding: 0 6px; border-radius: 10px; background: #db6c49; color: #fff; font-size: 11px; font-style: normal; font-weight: 700; }
 .adm-sidebar .admin-sidebar-bottom { margin-top: auto; }
 
 /* Telefonda menyu gizlənmir — yuxarıda sürüşən düymələr kimi görünür. */
@@ -27,7 +27,7 @@
   .adm-nav-group .admin-nav-caption { display: none; }
   .adm-nav-item { flex-shrink: 0; gap: 8px; padding: 8px 12px 8px 8px; border-left: 0; border-bottom: 3px solid transparent; background: #26352d; }
   .adm-nav-item.active { border-bottom-color: #d9e2bf; }
-  .adm-nav-icon { width: 24px; height: 24px; font-size: 13px; }
+  .adm-nav-icon { width: 24px; height: 24px; font-size: 14px; }
   .adm-nav-text small { display: none; }
   /* Çıxış düyməsi telefonda yuxarı sağ küncdə qalır. */
   .adm-sidebar .admin-sidebar-bottom { display: flex; position: absolute; top: 12px; right: 14px; margin: 0; padding: 0; border: 0; }

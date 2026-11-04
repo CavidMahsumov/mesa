@@ -289,16 +289,16 @@ function ReadyToastBanner({ toast, onOpen, onClose }: { toast: ReadyToast; onOpe
 const styles = StyleSheet.create({
   toastWrap: { position: 'absolute', left: 12, right: 12, zIndex: 100, alignItems: 'center' },
   toast: {
-    width: '100%', maxWidth: 520, minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingHorizontal: 14, paddingVertical: 12, borderLeftWidth: 4, borderLeftColor: '#db6c49', backgroundColor: '#1d2a24',
-    shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 10,
+    width: '100%', maxWidth: 520, minHeight: 81, flexDirection: 'row', alignItems: 'center', gap: 13,
+    paddingHorizontal: 16, paddingVertical: 13, borderLeftWidth: 4, borderLeftColor: '#db6c49', backgroundColor: '#1d2a24',
+    shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 18, shadowOffset: { width: 0, height: 9 }, elevation: 10,
   },
   toastPressed: { opacity: 0.9 },
-  toastBell: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: '#d9e2bf' },
+  toastBell: { width: 45, height: 45, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: '#d9e2bf' },
   toastBellText: { color: '#1d2a24', fontSize: 20, fontWeight: '700' },
   toastBody: { flex: 1 },
-  toastEyebrow: { color: '#e9a58e', fontSize: 9, fontWeight: '700', letterSpacing: 1.1 },
-  toastTitle: { marginTop: 4, color: '#f7f5ed', fontFamily: 'Georgia', fontSize: 17 },
-  toastExtra: { marginTop: 3, color: '#b4bdb0', fontSize: 10 },
+  toastEyebrow: { color: '#e9a58e', fontSize: 11, fontWeight: '700', letterSpacing: 1.1 },
+  toastTitle: { marginTop: 4, color: '#f7f5ed', fontFamily: 'Georgia', fontSize: 18 },
+  toastExtra: { marginTop: 3, color: '#b4bdb0', fontSize: 12 },
   toastClose: { color: '#b4bdb0', fontSize: 24, paddingHorizontal: 4 },
 });
