@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Restaurant.Api.Hubs;
 using Restaurant.Application.Features.Auth;
+using Restaurant.Application.Features.Customers;
 using Restaurant.Application.Features.Ingredients.Commands;
 using Restaurant.Application.Features.Ingredients.Queries;
 using Restaurant.Application.Features.MenuCategories.Commands;
@@ -15,6 +17,7 @@ using Restaurant.Application.Features.Orders.Commands;
 using Restaurant.Application.Features.Reports;
 using Restaurant.Application.Features.Tables.Commands;
 using Restaurant.Application.Features.Tables.Queries;
+using Restaurant.Domain.Entities;
 using Restaurant.Infrastructure.Features.Ingredients;
 using Restaurant.Infrastructure.Features.MenuCategories;
 using Restaurant.Infrastructure.Features.MenuItems;
@@ -113,7 +116,21 @@ builder.Services.AddSwaggerGen(options =>
             Array.Empty<string>()
         }
     });
-}); builder.Services.AddAuthorization();
+});
+
+builder.Services.AddAuthorization(options =>
+{
+    // İşçi endpoint-ləri ([Authorize]) yalnız restorana bağlı tokenlə açılır — müştəri tokenində tenant_id yoxdur.
+    options.DefaultPolicy = new AuthorizationPolicyBuilder(JwtBearerDefaults.AuthenticationScheme)
+        .RequireAuthenticatedUser()
+        .RequireClaim("tenant_id")
+        .Build();
+    // Müştəri endpoint-ləri [Authorize(Policy = "Customer")] ilə qorunur.
+    options.AddPolicy("Customer", policy => policy
+        .AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme)
+        .RequireAuthenticatedUser()
+        .RequireRole(CustomerAuthService.CustomerRole));
+});
 
 builder.Services.AddScoped<ITableQueryService, TableQueryService>();
 builder.Services.AddScoped<ITableCommandService, TableCommandService>();
@@ -127,6 +144,8 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<IIngredientCommandService, IngredientCommandService>();
 builder.Services.AddScoped<IIngredientQueryService, IngredientQueryService>();
 builder.Services.AddScoped<IRevenueReportService, RevenueReportService>();
+builder.Services.AddScoped<ICustomerAuthService, CustomerAuthService>();
+builder.Services.AddScoped<IPasswordHasher<Customer>, PasswordHasher<Customer>>();
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())

@@ -25,9 +25,32 @@ public class RestaurantDbContext
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<Station> Stations => Set<Station>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<CustomerRefreshToken> CustomerRefreshTokens => Set<CustomerRefreshToken>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        // Müştərilər: bir nömrə — bir qeyd (qonaq və ya hesab).
+        modelBuilder.Entity<Customer>(entity =>
+        {
+            entity.Ignore(x => x.IsGuest);
+            entity.Property(x => x.FirstName).HasMaxLength(Customer.NameMaxLength).IsRequired();
+            entity.Property(x => x.LastName).HasMaxLength(Customer.NameMaxLength).IsRequired();
+            entity.Property(x => x.PhoneNumber).HasMaxLength(Customer.PhoneMaxLength).IsRequired();
+            entity.HasIndex(x => x.PhoneNumber).IsUnique();
+        });
+
+        modelBuilder.Entity<CustomerRefreshToken>(entity =>
+        {
+            entity.Property(x => x.TokenHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(x => x.TokenHash).IsUnique();
+            entity.HasIndex(x => x.CustomerId);
+            entity.HasOne<Customer>()
+                .WithMany()
+                .HasForeignKey(x => x.CustomerId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
 
         modelBuilder.Entity<RefreshToken>(entity =>
         {
