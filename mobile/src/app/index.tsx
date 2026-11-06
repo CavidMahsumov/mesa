@@ -10,10 +10,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { login } from '@/features/auth/authApi';
 import { isSessionUsable, readSession, saveSession } from '@/features/auth/authStorage';
+import { isCustomerSessionUsable, readCustomerSession } from '@/features/customer/customerSession';
 
 const colors = {
   forest: '#1d2a24',
@@ -36,10 +37,10 @@ export default function LoginScreen() {
 
   useEffect(() => {
     let active = true;
-    readSession().then((session) => {
-      if (active && isSessionUsable(session)) {
-        router.replace('/tables');
-      }
+    Promise.all([readSession(), readCustomerSession()]).then(([session, customerSession]) => {
+      if (!active) return;
+      if (isSessionUsable(session)) router.replace('/tables');
+      else if (isCustomerSessionUsable(customerSession)) router.replace('/customer' as Href);
     }).catch(() => undefined);
     return () => { active = false; };
   }, []);
@@ -106,6 +107,21 @@ export default function LoginScreen() {
             </View>
 
             <View style={styles.formSection}>
+              {/* Bir tətbiq iki istifadəçi üçündür: ofisiant burada, müştəri öz ekranında daxil olur. */}
+              <View style={styles.roleSwitch} accessibilityRole="tablist">
+                <View style={[styles.roleOption, styles.roleOptionActive]} accessibilityRole="tab" accessibilityState={{ selected: true }}>
+                  <Text style={[styles.roleText, styles.roleTextActive]}>Ofisiantam</Text>
+                </View>
+                <Pressable
+                  onPress={() => router.push('/customer/login' as Href)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: false }}
+                  style={({ pressed }) => [styles.roleOption, pressed && styles.submitPressed]}
+                >
+                  <Text style={styles.roleText}>Müştəriyəm</Text>
+                </Pressable>
+              </View>
+
               <View style={styles.formHeadingRow}>
                 <View>
                   <Text style={styles.formTitle}>Xoş gəldin.</Text>
@@ -215,6 +231,11 @@ const styles = StyleSheet.create({
   ticketMark: { width: 31, height: 31, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: '#3c4d40' },
   ticketMarkText: { color: '#d9e2bf', fontSize: 16 },
   formSection: { flex: 1, paddingHorizontal: 30, paddingTop: 30, paddingBottom: 22 },
+  roleSwitch: { flexDirection: 'row', gap: 4, marginBottom: 24, padding: 4, borderWidth: 1, borderColor: colors.line, backgroundColor: '#f1f2ec' },
+  roleOption: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  roleOptionActive: { backgroundColor: colors.forestLight },
+  roleText: { color: '#5d665a', fontSize: 14, fontWeight: '700' },
+  roleTextActive: { color: '#f7f5ed' },
   formHeadingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   formTitle: { color: '#293a30', fontFamily: 'Georgia', fontSize: 27, letterSpacing: -0.6 },
   formSubtitle: { marginTop: 6, color: colors.muted, fontSize: 13 },
