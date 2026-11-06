@@ -4,7 +4,8 @@ import type { FormEvent, PointerEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import AdminLayout from '../admin/AdminLayout'
 import { useOrdersHub } from '../kitchen/useOrdersHub'
-import { createTable, getCurrentUser, getTables, updateTable } from './authApi'
+import { TableQr } from '../tables/TableQr'
+import { createTable, getCurrentUser, getTables, regenerateTableQr, updateTable } from './authApi'
 import { useAuthStore } from './authStore'
 import type { RestaurantTable, TableWriteRequest } from './authTypes'
 import './DashboardPage.css'
@@ -96,6 +97,17 @@ export default function DashboardPage() {
           : 'Masa məlumatlarını yadda saxlamaq mümkün olmadı. Yenidən cəhd et.',
       )
     },
+  })
+
+  const regenerateQrMutation = useMutation({
+    mutationFn: (table: RestaurantTable) => regenerateTableQr(session!.accessToken, table.id),
+    onSuccess: ({ qrToken }, table) => {
+      queryClient.setQueryData<RestaurantTable[]>(tablesQueryKey, (current) =>
+        current?.map((item) => item.id === table.id ? { ...item, qrToken } : item),
+      )
+      setManagementMessage(`Masa ${table.number} üçün yeni QR yaradıldı. Köhnə QR artıq işləmir — yenisini çap et.`)
+    },
+    onError: () => setManagementMessage('QR kodu yeniləmək mümkün olmadı. Yenidən cəhd et.'),
   })
 
   useEffect(() => {
@@ -259,7 +271,8 @@ export default function DashboardPage() {
                     <span className="arrange-toggle-mark">{arrangeMode ? '✓' : '↔'}</span><span><b>{arrangeMode ? 'Zal düzülüşü aktivdir' : 'Düzülüşü dəyiş'}</b><small>{arrangeMode ? 'Sürüşdürərək masa yerini dəyiş' : 'Masaları sürüşdürməyi aç'}</small></span><i className="arrange-toggle-track"><i /></i>
                   </button>}
                   <div className="floor-panel-divider" />
-                  {selectedTable ? <TableDetailsEditor key={selectedTable.id} table={selectedTable} now={now} canEdit={isAdmin} saving={updateTableMutation.isPending} onSave={(request) => handleUpdateTable(selectedTable, request)} onOpenBill={() => navigate('/orders')} /> :<div className="floor-panel-empty"><span>◎</span><b>Masa seçilməyib</b><small>Məlumatına baxmaq üçün xəritədən masa seç.</small></div>}
+                  {selectedTable ? <TableDetailsEditor key={selectedTable.id} table={selectedTable} now={now} canEdit={isAdmin} saving={updateTableMutation.isPending} onSave={(request) => handleUpdateTable(selectedTable, request)} onOpenBill={() => navigate('/orders')} regeneratingQr={regenerateQrMutation.isPending} onRegenerateQr={() => regenerateQrMutation.mutate(selectedTable)} /> :<div className="floor-panel-empty"><span>◎</span><b>Masa seçilməyib</b><small>Məlumatına baxmaq üçün xəritədən masa seç.</small></div>}
+                  {isAdmin && tables.length > 0 && <a className="floor-qr-print-all" href="/qr-codes" target="_blank" rel="noopener">⌗ Bütün masaların QR kodunu çap et</a>}
                   <div className="floor-panel-divider" />
                   {isAdmin && <form className="floor-create-form" onSubmit={handleCreateTable}>
                     <div className="floor-create-heading"><span>+</span><b>Yeni masa əlavə et</b></div>
@@ -286,11 +299,14 @@ type TableDetailsEditorProps = {
   saving: boolean
   onSave: (request: TableWriteRequest) => void
   onOpenBill: () => void
+  regeneratingQr: boolean
+  onRegenerateQr: () => void
 }
 
-function TableDetailsEditor({ table, now, canEdit, saving, onSave, onOpenBill }: TableDetailsEditorProps) {
+function TableDetailsEditor({ table, now, canEdit, saving, onSave, onOpenBill, regeneratingQr, onRegenerateQr }: TableDetailsEditorProps) {
   const [number, setNumber] = useState(String(table.number))
   const [capacity, setCapacity] = useState(String(table.capacity))
+  const [confirmRegenerate, setConfirmRegenerate] = useState(false)
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -327,6 +343,26 @@ function TableDetailsEditor({ table, now, canEdit, saving, onSave, onOpenBill }:
         <label>Oturacaq sayı<input type="number" min="1" max="20" value={capacity} onChange={(event) => setCapacity(event.target.value)} /></label>
         <button type="submit" disabled={saving}>{saving ? 'Saxlanılır…' : 'Məlumatları saxla'}</button>
       </form>}
+      {canEdit && table.qrToken && (
+        <div className="floor-qr-card">
+          <TableQr qrToken={table.qrToken} size={112} label={`Masa ${table.number} QR kodu`} />
+          <div className="floor-qr-body">
+            <b>Masanın QR kodu</b>
+            <small>Müştəri mesa tətbiqində oxudanda bu masadan sifariş verir.</small>
+            <div className="floor-qr-actions">
+              <a href={`/qr-codes?table=${table.id}`} target="_blank" rel="noopener">Çap et</a>
+              {confirmRegenerate ? (
+                <button type="button" className="floor-qr-danger" disabled={regeneratingQr} onClick={() => { onRegenerateQr(); setConfirmRegenerate(false) }}>
+                  {regeneratingQr ? 'Yenilənir…' : 'Bəli, köhnəni etibarsız et'}
+                </button>
+              ) : (
+                <button type="button" onClick={() => setConfirmRegenerate(true)}>QR-ı yenilə</button>
+              )}
+            </div>
+            {confirmRegenerate && <small className="floor-qr-warning">Masadakı köhnə QR dərhal işləməz olacaq. Yenisini çap edib dəyişməlisən.</small>}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

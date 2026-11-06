@@ -19,6 +19,17 @@ namespace Restaurant.Infrastructure.Features.Tables
             _dbContext = dbContext;
         }
 
+        public async Task<CustomerTableDto?> FindByQrTokenAsync(string qrToken, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(qrToken)) return null;
+            return await (
+                from table in _dbContext.Tables.AsNoTracking()
+                join tenant in _dbContext.Tenants.AsNoTracking() on table.TenantId equals tenant.Id
+                where table.QrToken == qrToken && table.IsActive && tenant.IsActive
+                select new CustomerTableDto(table.Id, table.Number, table.Capacity, tenant.Id, tenant.RestaurantName))
+                .SingleOrDefaultAsync(cancellationToken);
+        }
+
         public async Task<IReadOnlyList<TableDto>> GetForTenantAsync(Guid tenantId, CancellationToken cancellationToken = default)
         {   
             var tables = await _dbContext.Tables
@@ -36,7 +47,8 @@ namespace Restaurant.Infrastructure.Features.Tables
                    null,
                    null,
                    null,
-                   0
+                   0,
+                   table.QrToken
                     )).ToListAsync(cancellationToken);
 
             var openOrders = await _dbContext.RestaurantOrders

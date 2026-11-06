@@ -152,3 +152,7 @@ export const setMenuItemAvailability = (token: string, id: string, isAvailable: 
 
 export const deactivateMenuItem = (token: string, id: string) =>
   authorizedRequest<void>(token, `/api/menu-items/${id}`, 'DELETE')
+
+// Köhnə QR dərhal işləməz olur — çap olunmuş kağız itəndə və ya oğurlananda.
+export const regenerateTableQr = (token: string, tableId: string) =>
+  authorizedRequest<{ qrToken: string }>(token, `/api/tables/${tableId}/qr/regenerate`, 'POST')

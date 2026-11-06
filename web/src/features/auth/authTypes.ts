@@ -41,6 +41,8 @@ export type RestaurantTable = {
   openOrderTotal?: number | null
   openedAt?: string | null
   cookingItemCount?: number
+  // Masadakı QR kodun açarı; köhnə backend göndərməyə bilər.
+  qrToken?: string | null
 }
 
 export type TableWriteRequest = Pick<RestaurantTable, 'number' | 'capacity' | 'positionX' | 'positionY'>

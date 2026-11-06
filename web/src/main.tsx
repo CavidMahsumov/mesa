@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import App from './App.tsx'
 import AppZoom from './AppZoom.tsx'
+import QrCodesPage from './features/tables/QrCodesPage.tsx'
 import LoginPage from './features/auth/LoginPage.tsx'
 import ProtectedRoute from './features/auth/ProtectedRoute.tsx'
 import DashboardPage from './features/auth/DashboardPage.tsx'
@@ -35,6 +36,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/stock" element={<StockRoute />} />
               <Route path="/team" element={<TeamRoute />} />
               <Route path="/reports" element={<ReportsRoute />} />
+              <Route path="/qr-codes" element={<QrCodesPage />} />
             </Route>
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

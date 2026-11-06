@@ -11,4 +11,5 @@ public sealed record TableDto(
     string? CurrentWaiterName = null,
     decimal? OpenOrderTotal = null,
     DateTimeOffset? OpenedAt = null,
-    int CookingItemCount = 0);
+    int CookingItemCount = 0,
+    string? QrToken=null);

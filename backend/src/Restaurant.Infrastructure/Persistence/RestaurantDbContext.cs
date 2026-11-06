@@ -266,6 +266,11 @@ public class RestaurantDbContext
                 .WithMany()
                 .HasForeignKey(x => x.TableId)
                 .OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<Table>(entity =>
+            {
+                entity.Property(x => x.QrToken).HasMaxLength(64).IsRequired();
+                entity.HasIndex(x => x.QrToken).IsUnique();
+            });
 
             entity.HasOne<ApplicationUser>()
                 .WithMany()

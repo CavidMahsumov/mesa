@@ -10,6 +10,8 @@ namespace Restaurant.Application.Features.Tables.Queries
     public interface ITableQueryService
     {
         Task<IReadOnlyList<TableDto>> GetForTenantAsync(Guid tenantId, CancellationToken cancellationToken = default);
+        Task<CustomerTableDto?> FindByQrTokenAsync(string qrToken, CancellationToken cancellationToken = default);
+
 
     }
 }

@@ -86,3 +86,18 @@
 .floor-occupancy-card button:hover{background:#2c3d33}
 @keyframes floor-ready-pulse{0%,100%{box-shadow:0 4px 10px rgba(54,66,47,.12),0 0 0 0 rgba(79,106,54,.35)}50%{box-shadow:0 4px 10px rgba(54,66,47,.12),0 0 0 7px rgba(79,106,54,0)}}
 @media (prefers-reduced-motion:reduce){.floor-table-node-ready .floor-table-shape{animation:none}}
+
+/* Masanın QR kodu */
+.table-qr{display:inline-block;flex-shrink:0;line-height:0;background:#fff}
+.table-qr svg{width:100%;height:100%;display:block}
+.floor-qr-card{display:flex;flex-direction:column;gap:12px;align-items:flex-start;grid-column:1/-1;margin-top:14px;padding:12px;border:1px solid #e3e4d9;background:#fffefa}
+.floor-qr-body{display:grid;gap:6px;min-width:0}
+.floor-qr-body b{color:#26352d;font-size:14px}
+.floor-qr-body small{color:#7a8075;font-size:12px;line-height:1.45}
+.floor-qr-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.floor-qr-actions a,.floor-qr-actions button{display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border:1px solid #d7dbcc;border-radius:6px;background:#fbfbf8;color:#293a30;font:600 12px Inter,system-ui,sans-serif;text-decoration:none;cursor:pointer}
+.floor-qr-actions a:hover,.floor-qr-actions button:hover:not(:disabled){border-color:#293a30}
+.floor-qr-actions .floor-qr-danger{border-color:#e0a184;background:#fdf3ef;color:#9a4329}
+.floor-qr-warning{color:#9a4329 !important}
+.floor-qr-print-all{display:block;margin-top:12px;padding:10px 12px;border:1px dashed #b9c79e;color:#3f5530;font:600 13px Inter,system-ui,sans-serif;text-align:center;text-decoration:none}
+.floor-qr-print-all:hover{background:#f1f5e6}

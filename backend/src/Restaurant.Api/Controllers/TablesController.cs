@@ -91,7 +91,20 @@ namespace Restaurant.Api.Controllers
                 _ => Problem()
             };
         }
-            
+
+        [HttpPost("{id:guid}/qr/regenerate")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> RegenerateQr(Guid id, CancellationToken cancellationToken)
+        {
+            if (!TryGetTenantId(out var tenantId))
+                return Unauthorized();
+
+            var qrToken = await _tableCommandService.RegenerateQrTokenAsync(tenantId, id, cancellationToken);
+            return qrToken is null
+                ? NotFound(new { message = "Table was not found for this restaurant." })
+                : Ok(new { qrToken });
+        }
+
         private bool TryGetTenantId(out Guid tenantId)
         {
             return Guid.TryParse(

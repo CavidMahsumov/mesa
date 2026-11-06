@@ -35,12 +35,18 @@ namespace Restaurant.Infrastructure.Features.Tables
             await _dbContext.SaveChangesAsync(cancellationToken);
 
 
-            return new TableDto(table.Id, table.Number, table.Capacity, table.PositionX, table.PositionY, table.IsActive);
+            return new TableDto(table.Id, table.Number, table.Capacity, table.PositionX, table.PositionY, table.IsActive,QrToken:table.QrToken);
 
+        }
+        public async Task<string?> RegenerateQrTokenAsync(Guid tenantId, Guid tableId, CancellationToken cancellationToken = default)
+        {
+            var table = await _dbContext.Tables
+                .SingleOrDefaultAsync(candidate => candidate.Id == tableId && candidate.TenantId == tenantId, cancellationToken);
+            if (table is null) return null;
 
-
-
-
+            table.RegenerateQrToken();
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            return table.QrToken;
         }
 
         public async Task<TableUpdateResult> UpdateAsync(
@@ -75,7 +81,7 @@ namespace Restaurant.Infrastructure.Features.Tables
 
             return new TableUpdateResult(
                 TableUpdateStatus.Updated,
-                new TableDto(table.Id, table.Number, table.Capacity, table.PositionX, table.PositionY, table.IsActive));
+                new TableDto(table.Id, table.Number, table.Capacity, table.PositionX, table.PositionY, table.IsActive,QrToken:table.QrToken));
         }
     }
 }

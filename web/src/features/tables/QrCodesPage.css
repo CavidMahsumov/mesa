@@ -1,0 +1,29 @@
+.qr-page { min-height: 100vh; padding: 24px; background: #f5f5f1; color: #18211e; font-family: Inter, system-ui, sans-serif; }
+.qr-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 900px; margin: 0 auto 20px; padding: 14px 18px; border: 1px solid #e3e4dc; background: #fbfbf8; }
+.qr-toolbar b { display: block; font: 500 20px Georgia, serif; }
+.qr-toolbar small { color: #7a8075; font-size: 13px; }
+.qr-toolbar button { min-height: 42px; padding: 0 22px; border: 0; background: #293a30; color: #f7f5ed; font: 700 14px Inter, system-ui, sans-serif; cursor: pointer; }
+.qr-toolbar button:disabled { opacity: .5; cursor: default; }
+.qr-state { max-width: 900px; margin: 40px auto; color: #7a8075; text-align: center; }
+
+.qr-sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; max-width: 900px; margin: 0 auto; }
+.qr-page-single .qr-sheet { grid-template-columns: minmax(0, 420px); justify-content: center; }
+.qr-card { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 20px 18px 22px; border: 1px dashed #b9bdb2; background: #fff; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+.qr-card-top { display: flex; align-items: center; justify-content: space-between; align-self: stretch; }
+.qr-brand { color: #15231e; font: 700 26px/1 'DM Sans', 'Segoe UI', sans-serif; letter-spacing: -1.5px; }
+.qr-brand i { color: #dc6742; font-style: normal; }
+.qr-table { display: grid; place-items: center; min-width: 58px; padding: 6px 10px; background: #15231e; color: #f7f5ed; }
+.qr-table small { color: #c8d995; font-size: 9px; font-weight: 700; letter-spacing: 1.3px; }
+.qr-table b { font: 600 24px/1.1 Georgia, serif; }
+.qr-card-title { margin: 0; color: #15231e; font: 500 18px Georgia, serif; }
+.qr-card-hint { margin: -6px 0 0; color: #7a8075; font-size: 12px; }
+
+/* Çapda yalnız kartlar qalır; admin böyütməsi (zoom) kağızda tətbiq olunmur. */
+@media print {
+  html.app-zoom { zoom: 1; }
+  .qr-page { min-height: 0; padding: 0; background: #fff; }
+  .qr-toolbar { display: none; }
+  .qr-sheet { grid-template-columns: repeat(2, 1fr); gap: 10mm; max-width: none; }
+  .qr-page-single .qr-sheet { grid-template-columns: 120mm; }
+  @page { size: A4; margin: 12mm; }
+}

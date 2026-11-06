@@ -606,10 +606,18 @@ namespace Restaurant.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("PositionY")
                         .HasColumnType("numeric");
 
+                    b.Property<string>("QrToken")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("QrToken")
+                        .IsUnique();
 
                     b.ToTable("Tables");
                 });

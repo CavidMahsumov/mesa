@@ -4,6 +4,7 @@ using System.Linq;
 using System.Security.AccessControl;
 using System.Text;
 using System.Threading.Tasks;
+using System.Security.Cryptography;
 
 namespace Restaurant.Domain.Entities
 {
@@ -18,6 +19,7 @@ namespace Restaurant.Domain.Entities
         public DateTimeOffset CreatedAt { get; private set; }
         public decimal PositionX { get; private set; }
         public decimal PositionY { get; private set; }
+        public string QrToken { get; private set; } = null!;
 
         private Table() { } // EF Core üçün
 
@@ -47,6 +49,7 @@ namespace Restaurant.Domain.Entities
             PositionY = positionY;
             IsActive = true;
             CreatedAt = DateTimeOffset.UtcNow;
+            QrToken = NewQrToken();
         }
 
         public void MoveTo(decimal positionX, decimal positionY)
@@ -71,9 +74,14 @@ namespace Restaurant.Domain.Entities
             PositionX = positionX;
             PositionY = positionY;
         }
+        public void RegenerateQrToken() => QrToken = NewQrToken();
+
+        private static string NewQrToken() =>
+            Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)).Replace('+', '-').Replace('/', '_');
 
         private static void ValidatePosition(decimal x, decimal y)
         {
+
             if (x < 0 || x > 100)
                 throw new ArgumentOutOfRangeException(nameof(x), "X mövqeyi 0–100 arasında olmalıdır.");
 
