@@ -135,6 +135,9 @@ export const getMenuCategories = (token: string) =>
 export const createMenuCategory = (token: string, request: MenuCategoryWriteRequest) =>
   authorizedRequest<MenuCategory>(token, '/api/menu-categories', 'POST', request)
 
+export const deleteMenuCategory = (token: string, id: string) =>
+  authorizedRequest<void>(token, `/api/menu-categories/${id}`, 'DELETE')
+
 export const updateMenuCategory = (token: string, id: string, request: MenuCategoryWriteRequest) =>
   authorizedRequest<MenuCategory>(token, `/api/menu-categories/${id}`, 'PUT', request)
 
@@ -150,8 +153,20 @@ export const updateMenuItem = (token: string, id: string, request: MenuItemWrite
 export const setMenuItemAvailability = (token: string, id: string, isAvailable: boolean) =>
   authorizedRequest<void>(token, `/api/menu-items/${id}/availability`, 'PUT', isAvailable)
 
+// points = null — yemək balla alınmır.
+export const setMenuItemReward = (token: string, id: string, points: number | null) =>
+  authorizedRequest<void>(token, `/api/menu-items/${id}/reward`, 'PUT', { points })
+
+// Yalnız dəyişən yeməklər göndərilir; biri səhvdirsə, heç biri yazılmır.
+export const setMenuItemRewards = (token: string, items: { menuItemId: string; points: number | null }[]) =>
+  authorizedRequest<void>(token, '/api/menu-items/rewards', 'PUT', { items })
+
 export const deactivateMenuItem = (token: string, id: string) =>
   authorizedRequest<void>(token, `/api/menu-items/${id}`, 'DELETE')
+
+// Açıq hesabı və ya rezervi olan masanı server silmir (409).
+export const deleteTable = (token: string, tableId: string) =>
+  authorizedRequest<void>(token, `/api/tables/${tableId}`, 'DELETE')
 
 // Köhnə QR dərhal işləməz olur — çap olunmuş kağız itəndə və ya oğurlananda.
 export const regenerateTableQr = (token: string, tableId: string) =>

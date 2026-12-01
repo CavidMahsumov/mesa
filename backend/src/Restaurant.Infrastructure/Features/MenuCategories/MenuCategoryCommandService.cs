@@ -66,6 +66,25 @@ namespace Restaurant.Infrastructure.Features.MenuCategories
             return ToDto(category);
         }
 
+        public async Task<bool> DeleteAsync(
+            Guid tenantId,
+            Guid categoryId,
+            CancellationToken cancellationToken = default)
+        {
+            var category = await _dbContext.MenuCategories
+                .SingleOrDefaultAsync(x => x.Id == categoryId && x.TenantId == tenantId && x.IsActive, cancellationToken);
+            if (category is null)
+                return false;
+            if (await _dbContext.MenuItems.AnyAsync(
+                    item => item.MenuCategoryId == categoryId && item.TenantId == tenantId && item.IsActive, cancellationToken))
+                throw new InvalidOperationException("Bu kateqoriyada yemək var. Əvvəlcə yeməkləri sil və ya başqa kateqoriyaya keçir.");
+
+            // Köhnə yeməklər və hesabat üçün bazada qalır, menyuda görünmür.
+            category.SetActive(false);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
         public async Task<bool> SetActiveAsync(
             Guid tenantId,
             Guid categoryId,

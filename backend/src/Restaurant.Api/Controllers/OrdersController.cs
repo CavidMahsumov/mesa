@@ -189,6 +189,68 @@ namespace Restaurant.Api.Controllers
             }
         }
 
+        [HttpPost("items/{orderItemId:guid}/waste")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> WriteOffItem(
+            Guid orderItemId, [FromBody] WriteOffItemRequest request, CancellationToken cancellationToken)
+        {
+            if (!TryGetTenantId(out var tenantId) || !TryGetUserId(out var adminId)) return Forbid();
+            return await ChangeItemAsync(tenantId, () =>
+                _orderCommandService.WriteOffItemAsync(tenantId, orderItemId, adminId, request.Reason ?? string.Empty, cancellationToken));
+        }
+
+        [HttpPatch("items/{orderItemId:guid}/served")]
+        [Authorize(Roles = "Admin,Waiter")]
+        public async Task<IActionResult> SetItemServed(
+            Guid orderItemId, [FromBody] SetItemServedRequest request, CancellationToken cancellationToken)
+        {
+            if (!TryGetTenantId(out var tenantId) || !TryGetUserId(out var userId)) return Forbid();
+            Guid? waiterId = User.IsInRole("Admin") ? null : userId;
+            return await ChangeItemAsync(tenantId, () =>
+                _orderCommandService.SetItemServedAsync(tenantId, orderItemId, waiterId, request.Served, cancellationToken));
+        }
+
+        // Səhv məntəqəyə düşən yemək: admin istənilən sətri, mətbəx/bar işçisi yalnız öz məntəqəsinin sətrini ötürür.
+        [HttpPatch("items/{orderItemId:guid}/station")]
+        [Authorize(Roles = "Admin,Kitchen")]
+        public async Task<IActionResult> MoveItem(
+            Guid orderItemId, [FromBody] MoveItemRequest request, CancellationToken cancellationToken)
+        {
+            if (!TryGetTenantId(out var tenantId)) return Forbid();
+
+            OrderStationFilter? requiredStation = null;
+            if (!User.IsInRole("Admin"))
+            {
+                requiredStation = await GetCallerStationFilterAsync(tenantId, cancellationToken);
+                if (requiredStation is null) return Forbid();
+            }
+
+            return await ChangeItemAsync(tenantId, () =>
+                _orderCommandService.MoveItemToStationAsync(tenantId, orderItemId, request.StationId, requiredStation, cancellationToken));
+        }
+
+        private async Task<IActionResult> ChangeItemAsync(Guid tenantId, Func<Task<bool>> change)
+        {
+            try
+            {
+                if (!await change()) return NotFound(new { message = "Açıq hesabda belə yemək tapılmadı." });
+                await NotifyKitchenAsync(tenantId);
+                return NoContent();
+            }
+            catch (UnauthorizedAccessException exception)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = exception.Message });
+            }
+            catch (ArgumentException exception)
+            {
+                return BadRequest(new { message = exception.Message });
+            }
+            catch (InvalidOperationException exception)
+            {
+                return Conflict(new { message = exception.Message });
+            }
+        }
+
         [HttpPost("{orderId:guid}/cancel")]
         [Authorize(Roles = "Admin")]
         public async Task<IActionResult> Cancel(Guid orderId, CancellationToken cancellationToken)
@@ -341,4 +403,11 @@ namespace Restaurant.Api.Controllers
     public sealed record ApplyDiscountRequest(DiscountType Type, decimal Value);
 
     public sealed record TransferTableRequest(Guid WaiterId);
+
+    public sealed record WriteOffItemRequest(string? Reason);
+
+    public sealed record SetItemServedRequest(bool Served);
+
+    // null = əsas mətbəx
+    public sealed record MoveItemRequest(Guid? StationId);
 }

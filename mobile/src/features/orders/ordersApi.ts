@@ -16,7 +16,45 @@ export type OrderLine = {
   stationId: string | null;
   stationName: string;
   stationIcon: string | null;
+  // Yeməyi müştəri özü QR ilə sifariş edib; köhnə backend göndərməyə bilər.
+  orderedByCustomer?: boolean;
+  // Balla alınan hədiyyə yemək; adi yeməkdə 0.
+  redeemedPoints?: number;
+  // Ofisiant masaya verəndə serverdə yazılır.
+  servedAt?: string | null;
 };
+
+// Rezervin yeməkləri indi mətbəxə düşdü və masa bu ofisiantdadır.
+export type ReservationDueNotification = { tableNumber: number; customerName: string; startsAt: string; itemCount: number };
+
+export type TableReservation = {
+  id: string;
+  tableId: string;
+  tableNumber: number;
+  customerName: string;
+  customerPhone: string;
+  partySize: number;
+  startsAt: string;
+  endsAt: string | null;
+  status: number;
+  notes: string | null;
+};
+
+export function getReservations(token: string, from: Date, to: Date) {
+  return apiRequest<TableReservation[]>(`/api/reservations?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`, token);
+}
+
+// Müştəri gəldi: qabaqcadan ödədiyi məbləğ bu masanın hesabından çıxılacaq.
+export function seatReservation(token: string, reservationId: string) {
+  return apiSend<void>(`/api/reservations/${reservationId}/seat`, token, 'POST');
+}
+
+export function setItemServed(token: string, orderItemId: string, served: boolean) {
+  return apiSend<void>(`/api/orders/items/${orderItemId}/served`, token, 'PATCH', { served });
+}
+
+// Müştəri QR ilə sifariş verəndə masanın ofisiantına gəlir.
+export type CustomerOrderPlacedNotification = { tableNumber: number; itemCount: number; addedToExisting: boolean };
 
 export type WaiterOrder = {
   id: string;
@@ -34,6 +72,8 @@ export type WaiterOrder = {
   discountValue: number;
   discountAmount: number;
   totalAmount: number;
+  // Rezervdə qabaqcadan ödənilib, hesabdan çıxılır.
+  prepaidAmount?: number;
   items: OrderLine[];
 };
 
@@ -59,6 +99,15 @@ export type TableTransferredNotification = {
   toWaiterId: string;
   toWaiterName: string;
 };
+
+// Növbədə olmayan ofisiantda müştəri sifarişi və rezerv gəlmir.
+export async function getShift(token: string) {
+  return (await apiRequest<{ onShift: boolean }>('/api/shift', token)).onShift;
+}
+
+export async function setShift(token: string, onShift: boolean) {
+  return (await apiSend<{ onShift: boolean }>('/api/shift', token, 'PUT', { onShift })).onShift;
+}
 
 export function getWaiters(token: string) {
   return apiRequest<WaiterOption[]>('/api/orders/waiters', token);

@@ -4,7 +4,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { getCurrentUser, logout as endSession } from '../auth/authApi'
 import { useAuthStore } from '../auth/authStore'
 import { getStations, KITCHEN_STATION, stationLabel, type Station } from '../team/teamApi'
-import { errorStatus, getOpenOrders, isAddedLater, KitchenStatus, markOrderItemReady, waitStartOf, type KitchenOrder, type KitchenOrderLine } from './kitchenApi'
+import { errorStatus, getOpenOrders, isAddedLater, KitchenStatus, markOrderItemReady, moveOrderItem, waitStartOf, type KitchenOrder, type KitchenOrderLine } from './kitchenApi'
+import { getKitchenReservations, kitchenIssueText, type KitchenReservation, type ReservationDue } from '../reservations/reservationsApi'
 import { useOrdersHub } from './useOrdersHub'
 import './KitchenPage.css'
 
@@ -12,6 +13,7 @@ import './KitchenPage.css'
 const UNDO_MS = 3000
 const NEW_BADGE_MS = 25000
 const POLL_WHEN_OFFLINE_MS = 15000
+const DUE_BANNER_MS = 45000
 const SOUND_KEY = 'mesa-kitchen-sound'
 const STATION_KEY = 'mesa-kitchen-station'
 
@@ -92,19 +94,40 @@ export default function KitchenPage() {
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set())
   const [notice, setNotice] = useState('')
   const [fullscreen, setFullscreen] = useState(false)
+  const [due, setDue] = useState<ReservationDue | null>(null)
+  const [moving, setMoving] = useState<KitchenOrderLine | null>(null)
   const [stationFilter, setStationFilter] = useState(readStationPreference)
   const soundRef = useRef(soundOn)
   const timersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
 
   const userQuery = useQuery({ queryKey: ['auth', 'me', token], queryFn: () => getCurrentUser(token!), enabled: Boolean(token && canUseKitchen), retry: false })
-  const stationsQuery = useQuery({ queryKey: ['stations', token], queryFn: () => getStations(token!), enabled: Boolean(token && isAdmin), retry: false })
+  const stationsQuery = useQuery({ queryKey: ['stations', token], queryFn: () => getStations(token!), enabled: Boolean(token && canUseKitchen), retry: false })
   const stations = useMemo(() => (stationsQuery.data ?? []).filter((station) => station.isActive), [stationsQuery.data])
   // Silinmiş və ya deaktiv yer yadda qalıbsa, "Hamısı"na qayıdırıq.
   const station = isAdmin && (stationFilter === 'kitchen' || stations.some((item) => item.id === stationFilter)) ? stationFilter : ''
 
   const queryKey = useMemo(() => ['kitchen-orders', token, station] as const, [token, station])
-  const refetch = useCallback(() => { void queryClient.invalidateQueries({ queryKey: ['kitchen-orders', token] }) }, [queryClient, token])
-  const live = useOrdersHub(canUseKitchen ? token : undefined, refetch)
+  const refetch = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['kitchen-orders', token] })
+    void queryClient.invalidateQueries({ queryKey: ['kitchen-reservations', token] })
+  }, [queryClient, token])
+  const announceDue = useCallback((reservation: ReservationDue) => {
+    setDue(reservation)
+    if (!soundRef.current) return
+    playChime()
+    setTimeout(playChime, 900)
+    setTimeout(playChime, 1800)
+  }, [])
+  const live = useOrdersHub(canUseKitchen ? token : undefined, refetch, announceDue)
+  // Hələ növbəyə düşməmiş rezerv yeməkləri — yalnız məlumat üçün.
+  const reservationsQuery = useQuery({
+    queryKey: ['kitchen-reservations', token, station],
+    queryFn: () => getKitchenReservations(token!, station || undefined),
+    enabled: Boolean(token && canUseKitchen),
+    refetchInterval: live ? 60000 : POLL_WHEN_OFFLINE_MS,
+    retry: false,
+  })
+  const reservations = reservationsQuery.data ?? []
 
   const ordersQuery = useQuery({
     queryKey,
@@ -148,7 +171,20 @@ export default function KitchenPage() {
     onSettled: () => refetch(),
   })
 
+  const moveMutation = useMutation({
+    mutationFn: ({ item, stationId }: { item: KitchenOrderLine; stationId: string | null }) => moveOrderItem(token!, item.id, stationId),
+    onSuccess: (_, { item, stationId }) => setNotice(`${item.menuItemName} → ${stationLabel(stationId, stations).name}`),
+    onError: (error) => setNotice(errorStatus(error) === 409 ? error.message : 'Yeməyi ötürmək alınmadı. Siyahı yeniləndi.'),
+    onSettled: () => { setMoving(null); refetch() },
+  })
+
   useEffect(() => { soundRef.current = soundOn }, [soundOn])
+
+  useEffect(() => {
+    if (!due) return
+    const timer = setTimeout(() => setDue(null), DUE_BANNER_MS)
+    return () => clearTimeout(timer)
+  }, [due])
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -301,6 +337,14 @@ export default function KitchenPage() {
         </nav>
       )}
 
+      {due && (
+        <button type="button" className="kds-due" role="alert" onClick={() => setDue(null)}>
+          <span>◷</span>
+          <span><b>REZERV · Masa {due.tableNumber} · {clockTime(due.startsAt)}</b><small>{due.customerName} · {due.itemCount} porsiya indi mətbəxə düşdü — bişirməyə başla</small></span>
+          <em>Aydındır</em>
+        </button>
+      )}
+
       <section className="kds-stats" aria-label="Ekranın vəziyyəti">
         <article className={dishesToCook > 0 ? 'kds-stat-hot' : ''}><span>BİŞİRİLMƏLİ</span><b>{dishesToCook}</b><small>porsiya yemək</small></article>
         <article><span>AÇIQ SİFARİŞ</span><b>{cookingOrders.length}</b><small>masada gözləyir</small></article>
@@ -343,8 +387,17 @@ export default function KitchenPage() {
       ) : (
         <section className="kds-board" aria-label="Bişirilməli sifarişlər">
           {cookingOrders.map((order) => (
-            <OrderTicket key={order.id} order={order} now={now} pendingIds={pendingIds} showStation={showLineStation} onReady={requestReady} onUndo={undoReady} />
+            <OrderTicket key={order.id} order={order} now={now} pendingIds={pendingIds} showStation={showLineStation} onReady={requestReady} onUndo={undoReady} onMove={stations.length > 0 ? setMoving : undefined} />
           ))}
+        </section>
+      )}
+
+      {reservations.length > 0 && (
+        <section className="kds-upcoming" aria-label="Gözlənilən rezervlər">
+          <div className="kds-ready-heading"><b>Rezervlər</b><span>Vaxtı çatanda özü növbəyə düşəcək · {reservations.length}</span></div>
+          <div className="kds-upcoming-list">
+            {reservations.map((reservation) => <ReservationTicket key={reservation.id} reservation={reservation} now={now} />)}
+          </div>
         </section>
       )}
 
@@ -363,6 +416,23 @@ export default function KitchenPage() {
         </section>
       )}
 
+      {moving && (
+        <div className="kds-modal" role="dialog" aria-label="Yeməyi başqa yerə ötür" onClick={(event) => { if (event.target === event.currentTarget) setMoving(null) }}>
+          <div className="kds-modal-box">
+            <h2>{moving.quantity}× {moving.menuItemName}</h2>
+            <p>Səhv yerə düşüb? Harada hazırlanmalıdır, onu seç.</p>
+            <div className="kds-modal-options">
+              {[{ id: null as string | null, icon: KITCHEN_STATION.icon, name: KITCHEN_STATION.name }, ...stations.map((item) => ({ id: item.id as string | null, icon: item.icon || '◆', name: item.name }))]
+                .filter((target) => target.id !== (moving.stationId ?? null))
+                .map((target) => (
+                  <button key={target.id ?? 'kitchen'} type="button" disabled={moveMutation.isPending} onClick={() => moveMutation.mutate({ item: moving, stationId: target.id })}>{target.icon} {target.name}</button>
+                ))}
+            </div>
+            <button type="button" className="kds-tool" onClick={() => setMoving(null)}>Geri</button>
+          </div>
+        </div>
+      )}
+
       {notice && <div className="kds-toast" role="status">{notice}</div>}
     </main>
   )
@@ -379,9 +449,28 @@ type OrderTicketProps = {
   showStation: boolean
   onReady: (orderItemIds: string[]) => void
   onUndo: (orderItemIds: string[]) => void
+  onMove?: (item: KitchenOrderLine) => void
 }
 
-function OrderTicket({ order, now, pendingIds, showStation, onReady, onUndo }: OrderTicketProps) {
+// "Hazırdır" yoxdur: yemək hələ növbəyə düşməyib, bişirmək tezdir.
+function ReservationTicket({ reservation, now }: { reservation: KitchenReservation; now: number }) {
+  const untilSend = new Date(reservation.sendAt).getTime() - now
+  return (
+    <article className={`kds-upcoming-card ${reservation.kitchenIssue ? 'kds-upcoming-issue' : ''}`}>
+      <header>
+        <span className="kds-ready-table">{reservation.tableNumber}</span>
+        <span><b>{clockTime(reservation.startsAt)} · {reservation.partySize} nəfər</b><small>{reservation.customerName}</small></span>
+        <span className="kds-upcoming-timer"><small>NÖVBƏYƏ</small><b>{untilSend > 0 ? formatDuration(untilSend) : 'indi'}</b></span>
+      </header>
+      <ul>
+        {reservation.items.map((item, index) => <li key={index}><b>{item.quantity}×</b> {item.menuItemName}{item.notes && <em className="kds-note">⚑ {item.notes}</em>}</li>)}
+      </ul>
+      {reservation.kitchenIssue && <p>⚠ {kitchenIssueText(reservation.kitchenIssue)}</p>}
+    </article>
+  )
+}
+
+function OrderTicket({ order, now, pendingIds, showStation, onReady, onUndo, onMove }: OrderTicketProps) {
   const waited = now - waitStartOf(order)
   const urgency = urgencyOf(waited / 60000)
   const isNew = order.seenAt > 0 && now - order.seenAt < NEW_BADGE_MS
@@ -399,6 +488,7 @@ function OrderTicket({ order, now, pendingIds, showStation, onReady, onUndo }: O
         <div className="kds-ticket-meta">
           <b>{order.waiterName}</b>
           <small>#{order.id.slice(0, 6).toUpperCase()} · {clockTime(order.createdAt)}</small>
+          {(order.prepaidAmount ?? 0) > 0 && <small className="kds-reserved-tag">◷ REZERV</small>}
         </div>
         <div className="kds-ticket-timer" title={urgency === 'late' ? '20 dəqiqədən çoxdur gözləyir' : urgency === 'warn' ? '10 dəqiqədən çoxdur gözləyir' : 'Təzə sifariş'}>
           <small>{urgency === 'late' ? 'GECİKİR' : 'GÖZLƏYİR'}</small>
@@ -424,7 +514,9 @@ function OrderTicket({ order, now, pendingIds, showStation, onReady, onUndo }: O
                 <b>{item.menuItemName}</b>
                 {showStation && <span className={`kds-line-station ${item.stationId ? 'kds-line-station-own' : ''}`}>{item.stationIcon || (item.stationId ? '◆' : KITCHEN_STATION.icon)} {item.stationName || KITCHEN_STATION.name}</span>}
                 {isAddedLater(order, item) && <span className="kds-added">+ ƏLAVƏ · {clockTime(item.sentToKitchenAt)}</span>}
+                {(item.redeemedPoints ?? 0) > 0 && <span className="kds-gift">★ HƏDİYYƏ</span>}
                 {item.notes && <em className="kds-note">⚑ {item.notes}</em>}
+                {!ready && !pending && onMove && <button type="button" className="kds-move" onClick={() => onMove(item)}>⇄ Başqa yerə</button>}
               </div>
               {ready ? (
                 <span className="kds-done-mark">✓ Hazır</span>

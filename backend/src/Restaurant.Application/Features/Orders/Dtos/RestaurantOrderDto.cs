@@ -18,7 +18,9 @@ public sealed record RestaurantOrderDto(
     decimal DiscountValue,
     decimal DiscountAmount,
     decimal TotalAmount,
-    IReadOnlyList<OrderLineDto> Items);
+    IReadOnlyList<OrderLineDto> Items,
+    // Rezervdə qabaqcadan ödənilib; ödəniləcək məbləğ = TotalAmount − PrepaidAmount (mənfi olmaz).
+    decimal PrepaidAmount = 0);
 
 public sealed record OrderLineDto(
     Guid Id,
@@ -30,4 +32,8 @@ public sealed record OrderLineDto(
     DateTimeOffset SentToKitchenAt,
     Guid? StationId,
     string StationName,
-    string? StationIcon);
+    string? StationIcon,
+    bool OrderedByCustomer = false,
+    // Balla alınan hədiyyə yemək; adi yeməkdə 0.
+    int RedeemedPoints = 0,
+    DateTimeOffset? ServedAt = null);

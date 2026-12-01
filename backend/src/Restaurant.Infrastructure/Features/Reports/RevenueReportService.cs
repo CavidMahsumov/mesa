@@ -178,7 +178,8 @@ namespace Restaurant.Infrastructure.Features.Reports
                 orders.SelectMany(ActiveItems).Sum(item => item.Quantity),
                 cancelledCount,
                 Round(orders.Sum(order => order.CashAmount)),
-                Round(orders.Sum(order => order.CardAmount)));
+                Round(orders.Sum(order => order.CardAmount)),
+                Round(orders.Sum(order => order.PrepaidAmount)));
         }
 
         // Hesab bağlananda yazılan rəqəmlər oxunur. Servis/endirim funksiyasından əvvəl bağlanmış

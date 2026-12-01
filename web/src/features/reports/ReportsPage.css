@@ -70,6 +70,7 @@
 .rpt-split-bar i:only-child { border-radius: 4px; }
 .rpt-split-bar .food, .swatch.food { background: var(--rpt-food); }
 .rpt-split-bar .service, .swatch.service { background: var(--rpt-service); }
+.rpt-split-bar .prepaid, .swatch.prepaid { background: #b07b25; }
 .rpt-split-bar .unrecorded, .swatch.unrecorded { background: var(--rpt-ink-3); opacity: .45; }
 .rpt-payments h3 { margin: 0 0 8px; color: var(--rpt-ink); font-size: 14px; font-weight: 700; }
 .rpt-legend { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }

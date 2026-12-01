@@ -92,6 +92,25 @@ namespace Restaurant.Api.Controllers
             };
         }
 
+        [HttpDelete("{id:guid}")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> DeleteTable(Guid id, CancellationToken cancellationToken)
+        {
+            if (!TryGetTenantId(out var tenantId))
+                return Unauthorized();
+
+            try
+            {
+                return await _tableCommandService.DeleteAsync(tenantId, id, cancellationToken)
+                    ? NoContent()
+                    : NotFound(new { message = "Masa tapılmadı." });
+            }
+            catch (InvalidOperationException exception)
+            {
+                return Conflict(new { message = exception.Message });
+            }
+        }
+
         [HttpPost("{id:guid}/qr/regenerate")]
         [Authorize(Roles = "Admin")]
         public async Task<IActionResult> RegenerateQr(Guid id, CancellationToken cancellationToken)

@@ -13,6 +13,8 @@ export type RevenueSummary = {
   cancelledOrderCount: number
   cashTotal: number
   cardTotal: number
+  // Rezervdə qabaqcadan ödənilib, hesabdan çıxılan.
+  prepaidTotal?: number
 }
 
 export type RevenueReport = {

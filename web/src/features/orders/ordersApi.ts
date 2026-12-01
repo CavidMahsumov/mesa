@@ -10,6 +10,16 @@ export const getServiceChargePercent = async (token: string) =>
 export const setServiceChargePercent = async (token: string, percent: number) =>
   (await authorizedRequest<{ percent: number }>(token, '/api/settings/service-charge', 'PUT', { percent })).percent
 
+// Bal sistemi: hesab bağlananda QR ilə sifariş vermiş qeydiyyatlı müştəriyə yazılan bal.
+// gamePoints — yemək gözləyərkən oyunda udana yazılan bal (hər hesabda bir dəfə).
+export type PointsSetting = { enabled: boolean; pointsPerOrder: number; gameEnabled?: boolean; gamePoints?: number }
+
+export const getPointsSetting = (token: string) =>
+  authorizedRequest<PointsSetting>(token, '/api/settings/points')
+
+export const setPointsSetting = (token: string, setting: PointsSetting) =>
+  authorizedRequest<PointsSetting>(token, '/api/settings/points', 'PUT', setting)
+
 export const setOrderServiceCharge = (token: string, orderId: string, applied: boolean) =>
   authorizedRequest<void>(token, `/api/orders/${orderId}/service-charge`, 'PATCH', { applied })
 
@@ -28,6 +38,14 @@ export const cancelOrder = (token: string, orderId: string) =>
 export const cancelOrderItem = (token: string, orderItemId: string) =>
   authorizedRequest<void>(token, `/api/orders/items/${orderItemId}/cancel`, 'POST')
 
+// Hazır yemək itki kimi silinir: hesabdan çıxır, ərzaq anbara qayıtmır.
+export const writeOffOrderItem = (token: string, orderItemId: string, reason: string) =>
+  authorizedRequest<void>(token, `/api/orders/items/${orderItemId}/waste`, 'POST', { reason })
+
+// Rezervdə qabaqcadan ödənilən çıxılandan sonra masada alınacaq məbləğ.
+export const amountDue = (order: { totalAmount: number; prepaidAmount?: number }) =>
+  Math.max(0, Math.round((order.totalAmount - (order.prepaidAmount ?? 0)) * 100) / 100)
+
 export type WaiterOption = { id: string; fullName: string }
 
 export const getWaiters = (token: string) =>
@@ -41,7 +59,7 @@ export const transferTable = (token: string, tableId: string, waiterId: string) 
 const knownMessages: [string, string][] = [
   ['must be ready before completing', 'Hesabı bağlamaq üçün bütün yeməklər hazır olmalıdır.'],
   ['no active items cannot be completed', 'Bu sifarişdə aktiv yemək qalmayıb — onu ləğv et.'],
-  ['ready order item cannot be cancelled', 'Hazır yemək ləğv edilə bilməz — artıq bişirilib.'],
+  ['ready order item cannot be cancelled', 'Hazır yemək ləğv edilə bilməz — itki kimi sil.'],
   ['only an open order can be modified', 'Bu sifariş artıq bağlanıb və ya ləğv olunub.'],
   ['already cancelled', 'Bu yemək artıq ləğv olunub.'],
   ['kartın cəmi', 'Hesabın məbləği dəyişib — məbləği yoxlayıb yenidən bağla.'],

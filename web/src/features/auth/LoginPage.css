@@ -106,3 +106,5 @@
 @media (prefers-reduced-motion: reduce) {
   .login-page *, .login-page *::before, .login-page *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+.login-register-row { margin: 22px 0 0; color: #6f776e; font-size: 14px; text-align: center; }
+.login-register-row a { color: #9a4329; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }

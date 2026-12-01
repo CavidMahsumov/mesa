@@ -124,8 +124,10 @@ export default function LoginPage() {
             {errorMessage && <p className="login-form-message login-form-error" role="alert">{errorMessage}</p>}
           </form>
 
+          <p className="login-register-row">Restoranın hələ mesa-da deyil? <Link to="/register">Qeydiyyatdan keçir</Link></p>
+
           <div className="login-help-row">
-            <span><ShieldOutlinedIcon /> Hesabınız administrator tərəfindən yaradılıb</span>
+            <span><ShieldOutlinedIcon /> İşçi hesabını restoranın admini yaradır</span>
             <a href="mailto:admin@mesa.local">Kömək al</a>
           </div>
         </div>

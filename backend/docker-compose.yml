@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: "RestaurantDev_2026!"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?backend/.env faylinda yaz}
       POSTGRES_DB: RestaurantManagementDb
     ports:
       - "5432:5432"
@@ -18,7 +18,7 @@ services:
     restart: unless-stopped
     environment:
       PGADMIN_DEFAULT_EMAIL: admin@example.com
-      PGADMIN_DEFAULT_PASSWORD: "PgAdmin_2026!"
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?backend/.env faylinda yaz}
     ports:
       - "5050:80"
     volumes:

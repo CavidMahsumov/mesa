@@ -198,3 +198,35 @@
   .kds-line { grid-template-columns: 44px 1fr; }
   .kds-line > :last-child { grid-column: 1 / -1; width: 100%; }
 }
+
+/* Rezerv: vaxtı çatanda banner, çatmayanlar sakit məlumat kartı kimi. */
+.kds-due { display: flex; align-items: center; gap: 16px; width: 100%; margin-top: 18px; padding: 16px 20px; border: 2px solid var(--kds-amber); background: #33281a; color: var(--kds-text); text-align: left; animation: kds-glow 1.6s infinite; }
+.kds-due > span:first-child { color: var(--kds-amber); font-size: 34px; }
+.kds-due b, .kds-due small { display: block; }
+.kds-due b { font-size: 20px; }
+.kds-due small { margin-top: 4px; color: #e6d3ae; font-size: 15px; }
+.kds-due em { margin-left: auto; flex-shrink: 0; padding: 10px 16px; background: var(--kds-amber); color: #15231e; font-style: normal; font-weight: 700; }
+.kds-upcoming { margin-top: 30px; }
+.kds-upcoming-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+.kds-upcoming-card { padding: 14px; border: 1px dashed #5a5136; background: #1b2019; }
+.kds-upcoming-card header { display: flex; align-items: center; gap: 12px; }
+.kds-upcoming-card header b, .kds-upcoming-card header small { display: block; }
+.kds-upcoming-card header b { font-size: 16px; }
+.kds-upcoming-card header small { margin-top: 3px; color: var(--kds-muted); font-size: 13px; }
+.kds-upcoming-card .kds-ready-table { flex-shrink: 0; background: var(--kds-amber); }
+.kds-upcoming-timer { margin-left: auto; text-align: right; }
+.kds-upcoming-timer b { color: var(--kds-amber); font-variant-numeric: tabular-nums; }
+.kds-upcoming-card ul { display: grid; gap: 6px; margin: 12px 0 0; padding: 12px 0 0; border-top: 1px solid var(--kds-line); list-style: none; font-size: 16px; }
+.kds-upcoming-card p { margin: 10px 0 0; color: #ffb39a; font-size: 14px; }
+.kds-upcoming-issue { border-color: var(--kds-coral); }
+.kds-reserved-tag { color: var(--kds-amber) !important; font-weight: 700; letter-spacing: .8px; }
+.kds-gift { display: inline-block; margin-top: 4px; padding: 2px 8px; background: #3a2f16; color: var(--kds-amber); font-size: 12px; font-weight: 700; letter-spacing: .8px; }
+.kds-move { display: block; margin-top: 8px; padding: 6px 0; border: 0; background: none; color: var(--kds-muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.kds-move:hover { color: var(--kds-text); }
+.kds-modal { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px; background: rgba(5, 10, 8, 0.72); }
+.kds-modal-box { width: min(440px, 100%); padding: 24px; border: 1px solid var(--kds-line); background: var(--kds-panel); }
+.kds-modal-box h2 { margin: 0; font: 600 24px Georgia, serif; }
+.kds-modal-box p { margin: 8px 0 16px; color: var(--kds-muted); }
+.kds-modal-options { display: grid; gap: 10px; margin-bottom: 16px; }
+.kds-modal-options button { min-height: 56px; border: 1px solid #4e6440; background: var(--kds-lime-soft); color: var(--kds-lime); font-size: 18px; font-weight: 700; }
+@media (max-width: 720px) { .kds-due { flex-wrap: wrap; } .kds-due em { margin-left: 0; width: 100%; text-align: center; } }

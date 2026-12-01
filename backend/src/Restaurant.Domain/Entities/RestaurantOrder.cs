@@ -29,6 +29,9 @@ public class RestaurantOrder
     public decimal TotalAmount { get; private set; }
     public decimal CashAmount { get; private set; }
     public decimal CardAmount { get; private set; }
+    // Rezervdə qabaqcadan ödənilən məbləğ; hesab bağlananda cəmdən çıxılan hissəsi qalır.
+    public Guid? ReservationId { get; private set; }
+    public decimal PrepaidAmount { get; private set; }
     public IReadOnlyCollection<OrderItem> Items => _items.AsReadOnly();
 
 
@@ -55,12 +58,14 @@ public class RestaurantOrder
     }
 
     public OrderItem AddItem(
-        Guid menuItemId,
-        string menuItemName,
-        decimal unitPrice,
-        int quantity,
-        string? notes = null,
-        Guid? stationId = null)
+    Guid menuItemId,
+    string menuItemName,
+    decimal unitPrice,
+    int quantity,
+    string? notes = null,
+    Guid? stationId = null,
+    Guid? orderedByCustomerId = null,
+        int redeemedPoints = 0)
     {
         EnsureOpen();
 
@@ -72,7 +77,9 @@ public class RestaurantOrder
             unitPrice,
             quantity,
             notes,
-            stationId);
+            stationId,
+            orderedByCustomerId,
+            redeemedPoints);
 
         _items.Add(item);
         return item;
@@ -99,9 +106,12 @@ public class RestaurantOrder
 
         var totals = CalculateTotals();
 
-        if (cashAmount + cardAmount != totals.Total)
+        var prepaid = Math.Min(PrepaidAmount, totals.Total);
+        var due = totals.Total - prepaid;
+
+        if (cashAmount + cardAmount != due)
             throw new InvalidOperationException(
-                $"Nağd və kartın cəmi hesabın məbləğinə ({totals.Total:0.00} ₼) bərabər olmalıdır.");
+                $"Nağd və kartın cəmi hesabın məbləğinə ({due:0.00} ₼) bərabər olmalıdır.");
 
         Status = OrderStatus.Completed;
         SubtotalAmount = totals.Subtotal;
@@ -110,6 +120,7 @@ public class RestaurantOrder
         TotalAmount = totals.Total;
         CashAmount = cashAmount;
         CardAmount = cardAmount;
+        PrepaidAmount = prepaid;
 
         CompletedAt = DateTimeOffset.UtcNow;
     }
@@ -168,6 +179,17 @@ public class RestaurantOrder
     }
 
 
+    // Rezervlə gələn müştərinin hesabı: qabaqcadan ödədiyi məbləğ bu hesabdan çıxılacaq.
+    public void AttachReservation(Guid reservationId, decimal prepaidAmount)
+    {
+        EnsureOpen();
+        if (ReservationId.HasValue && ReservationId != reservationId)
+            throw new InvalidOperationException("Bu hesab artıq başqa rezervə bağlıdır.");
+
+        ReservationId = reservationId;
+        PrepaidAmount = prepaidAmount;
+    }
+
     // Növbə dəyişəndə açıq hesab başqa ofisianta keçir; yeməklər və məbləğ olduğu kimi qalır.
     public void TransferTo(Guid waiterId)
     {
@@ -194,6 +216,16 @@ public class RestaurantOrder
             throw new InvalidOperationException("Order item was not found.");
 
         item.Cancel();
+    }
+
+    public void WriteOffItem(Guid orderItemId, string reason)
+    {
+        EnsureOpen();
+
+        var item = _items.FirstOrDefault(x => x.Id == orderItemId)
+            ?? throw new InvalidOperationException("Order item was not found.");
+
+        item.WriteOff(reason);
     }
 
     private void EnsureOpen()

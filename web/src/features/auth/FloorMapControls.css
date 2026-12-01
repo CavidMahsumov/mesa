@@ -101,3 +101,14 @@
 .floor-qr-warning{color:#9a4329 !important}
 .floor-qr-print-all{display:block;margin-top:12px;padding:10px 12px;border:1px dashed #b9c79e;color:#3f5530;font:600 13px Inter,system-ui,sans-serif;text-align:center;text-decoration:none}
 .floor-qr-print-all:hover{background:#f1f5e6}
+
+.legend-reserved{border-color:#b07b25;background:#fcf4e6}
+.floor-table-node-reserved .floor-table-shape{border-color:#d9b25f;background:radial-gradient(circle at 35% 27%,#fffdf8,#f8e9c9)}
+.floor-table-node-reserved .floor-table-seat{border-color:#d9b25f;background:#b07b25}
+.floor-table-node-reserved .floor-table-shape b{color:#7a5a24}
+.floor-table-node-reserved .floor-table-label{color:#7a5a24;white-space:nowrap}
+.floor-edit-form button.floor-delete{border:1px solid #e2b4a6;background:#fbfbf8;color:#a24d38}
+.floor-edit-form button.floor-delete:hover{background:#f8ebe6}
+.floor-edit-form button.floor-delete-cancel{border:1px solid #d7dbcc;background:#fbfbf8;color:#293a30}
+.floor-delete-confirm{display:grid;gap:8px;padding:10px;background:#f8ebe6}
+.floor-delete-confirm small{color:#a24d38;font-size:13px}

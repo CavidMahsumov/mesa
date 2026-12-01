@@ -6,7 +6,7 @@ import { useAuthStore } from '../auth/authStore'
 import '../auth/DashboardPage.css'
 import './AdminLayout.css'
 
-export type AdminNavKey = 'dashboard' | 'orders' | 'kitchen' | 'reports' | 'menu' | 'stock' | 'team'
+export type AdminNavKey = 'dashboard' | 'orders' | 'reservations' | 'kitchen' | 'reports' | 'menu' | 'stock' | 'team' | 'restaurant'
 
 // Hər bölmənin yanında qısa izah var — yeni işçi nəyin harada olduğunu soruşmadan tapsın.
 const NAV_GROUPS: { caption: string; items: { key: AdminNavKey; to: string; icon: string; label: string; hint: string }[] }[] = [
@@ -15,6 +15,7 @@ const NAV_GROUPS: { caption: string; items: { key: AdminNavKey; to: string; icon
     items: [
       { key: 'dashboard', to: '/dashboard', icon: '◫', label: 'Zal və masalar', hint: 'Masaların planı' },
       { key: 'orders', to: '/orders', icon: '₼', label: 'Sifarişlər', hint: 'Hesabı bağla, endirim et' },
+      { key: 'reservations', to: '/reservations', icon: '◴', label: 'Rezervlər', hint: 'Masa rezervasiyaları' },
       { key: 'kitchen', to: '/kitchen', icon: '◷', label: 'Mətbəx ekranı', hint: 'Mətbəx və bar üçün canlı ekran' },
       { key: 'reports', to: '/reports', icon: '↗', label: 'Hesabat', hint: 'Dövriyyə, endirim, servis' },
     ],
@@ -25,6 +26,7 @@ const NAV_GROUPS: { caption: string; items: { key: AdminNavKey; to: string; icon
       { key: 'menu', to: '/menu', icon: '≋', label: 'Menyu', hint: 'Yeməklər və qiymətlər' },
       { key: 'stock', to: '/stock', icon: '▤', label: 'Anbar', hint: 'İnqrediyentlər və stok' },
       { key: 'team', to: '/team', icon: '☺', label: 'Komanda', hint: 'İşçilər və vəzifələr' },
+      { key: 'restaurant', to: '/restaurant', icon: '⌂', label: 'Restoran', hint: 'Ad, giriş kodu, bağlamaq' },
     ],
   },
 ]
@@ -56,7 +58,7 @@ export default function AdminLayout({ crumb, crumbDetail, topbarRight, badges, c
     <main className="admin-shell adm-shell">
       <aside className="admin-sidebar adm-sidebar">
         <Link className="admin-brand" style={{ textDecoration: 'none' }} to="/dashboard">mesa<span>.</span><small>RESTORAN İDARƏSİ</small></Link>
-        <div className="admin-restaurant"><span className="admin-restaurant-mark">M</span><span><small>RESTORAN</small><b>{user?.tenantId.slice(0, 8) ?? '—'}</b></span></div>
+        <div className="admin-restaurant"><span className="admin-restaurant-mark">M</span><span><small>RESTORAN</small><b>{user?.restaurantName ?? user?.tenantId.slice(0, 8) ?? '—'}</b></span></div>
 
         <nav className="adm-nav" aria-label="Admin bölmələri">
           {NAV_GROUPS.map((group) => (

@@ -7,9 +7,10 @@ import { getCurrentUser } from '../auth/authApi'
 import { useAuthStore } from '../auth/authStore'
 import { useOrdersHub } from '../kitchen/useOrdersHub'
 import {
-  applyOrderDiscount, cancelOrder, cancelOrderItem, completeOrder, DiscountType, getOpenOrders, getServiceChargePercent, getWaiters,
-  isAddedLater, KitchenStatus, markOrderItemReady, orderErrorMessage, removeOrderDiscount, setOrderServiceCharge,
-  setServiceChargePercent, transferTable, type DiscountTypeValue, type OpenOrder, type OpenOrderLine, type WaiterOption,
+  amountDue, applyOrderDiscount, cancelOrder, cancelOrderItem, completeOrder, DiscountType, getOpenOrders, getPointsSetting, getServiceChargePercent, getWaiters,
+  isAddedLater, KitchenStatus, markOrderItemReady, orderErrorMessage, removeOrderDiscount, setOrderServiceCharge, setPointsSetting,
+  setServiceChargePercent, transferTable, type DiscountTypeValue, type OpenOrder, type OpenOrderLine, type PointsSetting, type WaiterOption,
+  writeOffOrderItem,
 } from './ordersApi'
 import '../auth/DashboardPage.css'
 import './OrdersPage.css'
@@ -66,7 +67,9 @@ export default function OrdersPage() {
   const [discountOrderId, setDiscountOrderId] = useState<string | null>(null)
   const [paymentOrderId, setPaymentOrderId] = useState<string | null>(null)
   const [serviceSettingOpen, setServiceSettingOpen] = useState(false)
+  const [pointsSettingOpen, setPointsSettingOpen] = useState(false)
   const [transferOrderId, setTransferOrderId] = useState<string | null>(null)
+  const [wasteItem, setWasteItem] = useState<{ order: OpenOrder; item: OpenOrderLine } | null>(null)
 
   const userQuery = useQuery({ queryKey: ['auth', 'me', token], queryFn: () => getCurrentUser(token), enabled: Boolean(token), retry: false })
   const isAdmin = userQuery.data?.roles.includes('Admin') ?? false
@@ -88,6 +91,9 @@ export default function OrdersPage() {
     retry: false,
   })
   const restaurantServicePercent = serviceSettingQuery.data ?? 0
+  const pointsKey = useMemo(() => ['points-setting', token] as const, [token])
+  const pointsQuery = useQuery({ queryKey: pointsKey, queryFn: () => getPointsSetting(token), enabled: isAdmin, retry: false })
+  const pointsSetting = pointsQuery.data
   // Ofisiant siyahısı yalnız ötürmə pəncərəsi açılanda yüklənir.
   const waitersQuery = useQuery({
     queryKey: ['order-waiters', token],
@@ -145,6 +151,15 @@ export default function OrdersPage() {
     onError: fail('Yeməyi ləğv etmək alınmadı.'),
     onSettled: refetch,
   })
+  const wasteMutation = useMutation({
+    mutationFn: ({ item, reason }: { item: OpenOrderLine; reason: string }) => writeOffOrderItem(token, item.id, reason),
+    onSuccess: (_, { item }) => {
+      setWasteItem(null)
+      setNotice({ text: `${item.menuItemName} itki kimi silindi və hesabdan çıxdı.`, tone: 'success' })
+    },
+    onError: fail('Yeməyi silmək alınmadı.'),
+    onSettled: refetch,
+  })
   const serviceMutation = useMutation({
     mutationFn: ({ order, applied }: { order: OpenOrder; applied: boolean }) => setOrderServiceCharge(token, order.id, applied),
     onSuccess: (_, { order, applied }) => setNotice({ text: `Masa ${order.tableNumber} — servis haqqı ${applied ? 'əlavə olundu' : 'çıxarıldı'}.`, tone: 'success' }),
@@ -179,6 +194,15 @@ export default function OrdersPage() {
     },
     onError: fail('Servis faizini yadda saxlamaq alınmadı.'),
   })
+  const pointsMutation = useMutation({
+    mutationFn: (setting: PointsSetting) => setPointsSetting(token, setting),
+    onSuccess: (setting) => {
+      queryClient.setQueryData(pointsKey, setting)
+      setPointsSettingOpen(false)
+      setNotice({ text: setting.enabled ? `Bal sistemi açıqdır: hər bağlanan hesab üçün +${setting.pointsPerOrder} bal.` : 'Bal sistemi söndürüldü. Müştərilər bal qazanmayacaq.', tone: 'success' })
+    },
+    onError: fail('Bal ayarını yadda saxlamaq alınmadı.'),
+  })
   const transferMutation = useMutation({
     mutationFn: ({ order, waiter }: { order: OpenOrder; waiter: WaiterOption }) => transferTable(token, order.tableId, waiter.id),
     onSuccess: (_, { order, waiter }) => {
@@ -189,12 +213,12 @@ export default function OrdersPage() {
     onSettled: refetch,
   })
   const busy = completeMutation.isPending || cancelOrderMutation.isPending || itemReadyMutation.isPending || cancelItemMutation.isPending
-    || serviceMutation.isPending || discountMutation.isPending || removeDiscountMutation.isPending || transferMutation.isPending
+    || serviceMutation.isPending || discountMutation.isPending || removeDiscountMutation.isPending || transferMutation.isPending || wasteMutation.isPending
 
   const orders = useMemo(() => ordersQuery.data ?? [], [ordersQuery.data])
   const readyOrders = orders.filter((order) => orderState(order).canClose)
   const cookingOrders = orders.filter((order) => orderState(order).cooking.length > 0)
-  const openTotal = orders.reduce((sum, order) => sum + order.totalAmount, 0)
+  const openTotal = orders.reduce((sum, order) => sum + amountDue(order), 0)
   const oldest = orders.reduce<OpenOrder | null>((found, order) => !found || order.createdAt < found.createdAt ? order : found, null)
 
   const query = search.trim().toLocaleLowerCase('az')
@@ -242,6 +266,11 @@ export default function OrdersPage() {
               <button type="button" className={`ord-setting-chip ${restaurantServicePercent > 0 ? '' : 'ord-setting-chip-off'}`} onClick={() => setServiceSettingOpen(true)}>
                 <span className="ord-setting-icon">%</span>
                 <span><small>SERVİS HAQQI</small><b>{serviceSettingQuery.isPending ? '…' : restaurantServicePercent > 0 ? `${restaurantServicePercent}%` : 'Söndürülüb'}</b></span>
+                <em>Dəyiş</em>
+              </button>
+              <button type="button" className={`ord-setting-chip ${pointsSetting?.enabled ? '' : 'ord-setting-chip-off'}`} onClick={() => setPointsSettingOpen(true)}>
+                <span className="ord-setting-icon">★</span>
+                <span><small>BAL SİSTEMİ</small><b>{pointsQuery.isPending ? '…' : pointsSetting?.enabled ? `+${pointsSetting.pointsPerOrder} / hesab` : 'Söndürülüb'}</b></span>
                 <em>Dəyiş</em>
               </button>
             </div>
@@ -309,6 +338,7 @@ export default function OrdersPage() {
                       onClose={() => setMobileDetailOpen(false)}
                       onMarkReady={(item) => itemReadyMutation.mutate(item)}
                       onCancelItem={(item) => setConfirm({ kind: 'cancelItem', order: selected, item })}
+                      onWaste={(item) => setWasteItem({ order: selected, item })}
                       onComplete={() => setPaymentOrderId(selected.id)}
                       onCancelOrder={() => setConfirm({ kind: 'cancelOrder', order: selected })}
                       onTransfer={() => setTransferOrderId(selected.id)}
@@ -359,6 +389,30 @@ export default function OrdersPage() {
             busy={busy}
             onTransfer={(waiter) => transferMutation.mutate({ order: transferOrder, waiter })}
             onClose={() => setTransferOrderId(null)}
+          />
+        )}
+      </Dialog>
+
+      <Dialog open={Boolean(wasteItem)} onClose={() => !busy && setWasteItem(null)} fullWidth maxWidth="xs" slotProps={{ paper: { className: 'ord-dialog' } }}>
+        {wasteItem && (
+          <WasteDialog
+            key={wasteItem.item.id}
+            order={wasteItem.order}
+            item={wasteItem.item}
+            busy={wasteMutation.isPending}
+            onWaste={(reason) => wasteMutation.mutate({ item: wasteItem.item, reason })}
+            onClose={() => setWasteItem(null)}
+          />
+        )}
+      </Dialog>
+
+      <Dialog open={pointsSettingOpen} onClose={() => !pointsMutation.isPending && setPointsSettingOpen(false)} fullWidth maxWidth="xs" slotProps={{ paper: { className: 'ord-dialog' } }}>
+        {pointsSettingOpen && pointsSetting && (
+          <PointsSettingDialog
+            current={pointsSetting}
+            busy={pointsMutation.isPending}
+            onSave={(setting) => pointsMutation.mutate(setting)}
+            onClose={() => setPointsSettingOpen(false)}
           />
         )}
       </Dialog>
@@ -417,6 +471,7 @@ type OrderReceiptProps = {
   onClose: () => void
   onMarkReady: (item: OpenOrderLine) => void
   onCancelItem: (item: OpenOrderLine) => void
+  onWaste: (item: OpenOrderLine) => void
   onComplete: () => void
   onCancelOrder: () => void
   onTransfer: () => void
@@ -427,7 +482,7 @@ type OrderReceiptProps = {
 }
 
 function OrderReceipt({
-  order, now, busy, onClose, onMarkReady, onCancelItem, onComplete, onCancelOrder, onTransfer,
+  order, now, busy, onClose, onMarkReady, onCancelItem, onWaste, onComplete, onCancelOrder, onTransfer,
   restaurantServicePercent, onToggleService, onEditDiscount, onOpenServiceSetting,
 }: OrderReceiptProps) {
   const { cooking, canClose, empty } = orderState(order)
@@ -463,9 +518,17 @@ function OrderReceipt({
                 <b>{item.menuItemName}</b>
                 <small>{money(item.unitPrice)} · {ready ? <em className="ord-ok">✓ hazırdır</em> : <em className="ord-wait">bişirilir</em>} <i className={`ord-line-station ${item.stationId ? 'own' : ''}`} title="Hazırlanma yeri">{item.stationIcon || (item.stationId ? '◆' : '🍳')} {item.stationName || 'Mətbəx'}</i></small>
                 {item.notes && <small className="ord-line-note">“{item.notes}”</small>}
+                {(item.redeemedPoints ?? 0) > 0 && <small className="ord-line-gift">★ hədiyyə · {item.redeemedPoints} bal</small>}
+                {item.servedAt && <small className="ord-line-served">✓ masaya verildi · {clockTime(item.servedAt)}</small>}
+                {item.orderedByCustomer && <small className="ord-line-customer">📱 müştəri QR ilə sifariş edib</small>}
                 {isAddedLater(order, item) && <small className="ord-line-added">+ sonradan əlavə · {clockTime(item.sentToKitchenAt)}</small>}
               </span>
               <span className="ord-line-sum">{money(item.unitPrice * item.quantity)}</span>
+              {ready && (
+                <span className="ord-line-actions">
+                  <button type="button" className="ord-mini ord-mini-cancel" disabled={busy} onClick={() => onWaste(item)} title="Hazır yemək itki kimi silinir">İtki kimi sil</button>
+                </span>
+              )}
               {!ready && (
                 <span className="ord-line-actions">
                   <button type="button" className="ord-mini ord-mini-ready" disabled={busy} onClick={() => onMarkReady(item)}>Hazır et</button>
@@ -490,10 +553,16 @@ function OrderReceipt({
         />
       )}
 
+      {(order.prepaidAmount ?? 0) > 0 && (
+        <div className="ord-prepaid">
+          <div><span>Cəmi</span><b>{money(order.totalAmount)}</b></div>
+          <div><span>◷ Rezervdə ödənilib</span><b>−{money(Math.min(order.prepaidAmount!, order.totalAmount))}</b></div>
+        </div>
+      )}
       <div className="ord-total">
         <span>{order.discountAmount > 0 || order.serviceChargeApplied ? 'endirim və servis daxil' : `${portions} porsiya`}</span>
-        <span>CƏMİ</span>
-        <b>{money(order.totalAmount)}</b>
+        <span>{(order.prepaidAmount ?? 0) > 0 ? 'ÖDƏNİLƏCƏK' : 'CƏMİ'}</span>
+        <b>{money(amountDue(order))}</b>
       </div>
 
       {!canClose && !empty && (
@@ -508,7 +577,7 @@ function OrderReceipt({
         ) : (
           <button type="button" className="ord-primary ord-close-btn" disabled={busy || !canClose} onClick={onComplete}>
             <span>{canClose ? 'Hesabı bağla' : 'Yeməklər hazırlanır…'}</span>
-            <b>{money(order.totalAmount)}</b>
+            <b>{money(amountDue(order))}</b>
           </button>
         )}
         {!empty && <button type="button" className="ord-link-danger" disabled={busy} onClick={onCancelOrder}>Sifarişi ləğv et</button>}
@@ -649,6 +718,7 @@ function DiscountDialog({ order, busy, onApply, onRemove, onClose }: DiscountDia
 }
 
 function paymentLabel({ cashAmount, cardAmount }: Payment) {
+  if (cashAmount === 0 && cardAmount === 0) return 'ödəniş yoxdur'
   if (cashAmount > 0 && cardAmount > 0) return `Nağd ${money(cashAmount)} + Kart ${money(cardAmount)}`
   return cardAmount > 0 ? `Kart ${money(cardAmount)}` : `Nağd ${money(cashAmount)}`
 }
@@ -664,7 +734,7 @@ function PaymentDialog({ order, busy, onPay, onClose }: PaymentDialogProps) {
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [rawGiven, setRawGiven] = useState('')
   const [rawCash, setRawCash] = useState('')
-  const total = order.totalAmount
+  const total = amountDue(order)
 
   // "Müştəri verdi" yalnız qalığı hesablamaq üçündür, serverə hesabın məbləği gedir. Boş qalsa, tam məbləğ verilib sayılır.
   const given = Number(rawGiven.replace(',', '.'))
@@ -692,14 +762,15 @@ function PaymentDialog({ order, busy, onPay, onClose }: PaymentDialogProps) {
       <p>Ödənişi aldıqdan sonra bağla. Bağlanan hesab açıq sifarişlərdən çıxır və geri qaytarılmır.</p>
 
       <div className="ord-pay-total"><span>Ödəniləcək · {order.waiterName}</span><b>{money(total)}</b></div>
+      {(order.prepaidAmount ?? 0) > 0 && <p className="ord-field-hint">Hesab {money(order.totalAmount)}, rezervdə {money(order.prepaidAmount!)} ödənilib.{total === 0 ? ' Müştəridən pul alınmır.' : ''}{order.prepaidAmount! > order.totalAmount ? ` Artıq qalan ${money(order.prepaidAmount! - order.totalAmount)} müştəriyə qaytarılacaq.` : ''}</p>}
 
-      <div className="ord-segment ord-segment-3" role="radiogroup" aria-label="Ödəniş üsulu">
+      {total > 0 && <div className="ord-segment ord-segment-3" role="radiogroup" aria-label="Ödəniş üsulu">
         {([['cash', 'Nağd'], ['card', 'Kart'], ['mixed', 'Qarışıq']] as const).map(([value, label]) => (
           <button key={value} type="button" role="radio" aria-checked={method === value} className={method === value ? 'active' : ''} onClick={() => setMethod(value)}>{label}</button>
         ))}
-      </div>
+      </div>}
 
-      {method === 'cash' && (
+      {total > 0 && method === 'cash' && (
         <>
           <label className="ord-pay-label" htmlFor="ord-pay-given">Müştəri verdi (qalıq üçün, məcburi deyil)</label>
           <label className="ord-amount-field">
@@ -716,9 +787,9 @@ function PaymentDialog({ order, busy, onPay, onClose }: PaymentDialogProps) {
         </>
       )}
 
-      {method === 'card' && <p className="ord-field-hint">{money(total)} kartla ödəniləcək. Məbləği POS terminalda ayrıca keçir.</p>}
+      {total > 0 && method === 'card' && <p className="ord-field-hint">{money(total)} kartla ödəniləcək. Məbləği POS terminalda ayrıca keçir.</p>}
 
-      {method === 'mixed' && (
+      {total > 0 && method === 'mixed' && (
         <>
           <label className="ord-pay-label" htmlFor="ord-pay-cash">Nağd hissə</label>
           <label className="ord-amount-field">
@@ -825,6 +896,111 @@ function TransferDialog({ order, waiters, loadError, busy, onTransfer, onClose }
       <div className="ord-confirm-actions">
         <button type="button" className="ord-secondary" onClick={onClose} disabled={busy}>Geri</button>
         <button type="submit" className="ord-primary" disabled={busy || !chosen}>{busy ? 'Ötürülür…' : chosen ? `Ötür → ${chosen.fullName.split(/\s+/)[0]}` : 'Ofisiant seç'}</button>
+      </div>
+    </form>
+  )
+}
+
+const WASTE_REASONS = ['Yerə düşdü', 'Müştəri geri qaytardı', 'Səhv bişirilib', 'Keyfiyyətsiz']
+
+function WasteDialog({ order, item, busy, onWaste, onClose }: { order: OpenOrder; item: OpenOrderLine; busy: boolean; onWaste: (reason: string) => void; onClose: () => void }) {
+  const [reason, setReason] = useState('')
+  const valid = reason.trim().length > 0 && reason.trim().length <= 200
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (valid && !busy) onWaste(reason.trim())
+  }
+
+  return (
+    <form className="ord-confirm ord-discount" onSubmit={submit}>
+      <span className="ord-confirm-mark ord-confirm-danger">×</span>
+      <h3>“{item.menuItemName}” itki kimi silinsin?</h3>
+      <p>Masa {order.tableNumber} hesabından {money(item.unitPrice * item.quantity)} çıxacaq. Yemək artıq bişib — ərzaq anbara qayıtmır, itki kimi yazılır.{(item.redeemedPoints ?? 0) > 0 ? ` ${item.redeemedPoints} bal müştəriyə qayıdacaq.` : ''}</p>
+      <label className="ord-pay-label" htmlFor="ord-waste-reason">Səbəb</label>
+      <label className="ord-amount-field ord-waste-field">
+        <input id="ord-waste-reason" autoFocus maxLength={200} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Məsələn: yerə düşdü" />
+      </label>
+      <div className="ord-presets">
+        {WASTE_REASONS.map((preset) => <button key={preset} type="button" className={reason === preset ? 'active' : ''} onClick={() => setReason(preset)}>{preset}</button>)}
+      </div>
+      <div className="ord-confirm-actions">
+        <button type="button" className="ord-secondary" onClick={onClose} disabled={busy}>Geri</button>
+        <button type="submit" className="ord-primary ord-primary-danger" disabled={busy || !valid}>{busy ? 'Silinir…' : 'İtki kimi sil'}</button>
+      </div>
+    </form>
+  )
+}
+
+const POINTS_PRESETS = [1, 3, 5, 10, 20]
+
+function PointsSettingDialog({ current, busy, onSave, onClose }: { current: PointsSetting; busy: boolean; onSave: (setting: PointsSetting) => void; onClose: () => void }) {
+  const [enabled, setEnabled] = useState(current.enabled)
+  const [rawValue, setRawValue] = useState(String(current.pointsPerOrder))
+  const value = Number(rawValue)
+  const [gameEnabled, setGameEnabled] = useState(current.gameEnabled ?? true)
+  const [rawGame, setRawGame] = useState(String(current.gamePoints ?? 5))
+  const gameValue = Number(rawGame)
+  const inRange = (points: number) => Number.isInteger(points) && points >= 1 && points <= 1000
+  // Söndürülən hissənin xanası yoxlanmır — köhnə qiyməti saxlanılır.
+  const valid = (!enabled || inRange(value)) && (!enabled || !gameEnabled || inRange(gameValue))
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!valid || busy) return
+    onSave({
+      enabled,
+      pointsPerOrder: inRange(value) ? value : current.pointsPerOrder,
+      gameEnabled,
+      gamePoints: inRange(gameValue) ? gameValue : current.gamePoints ?? 5,
+    })
+  }
+
+  return (
+    <form className="ord-confirm ord-discount" onSubmit={submit}>
+      <span className="ord-confirm-mark ord-confirm-ok">★</span>
+      <h3>Bal sistemi</h3>
+      <p>Hesab bağlananda masada QR ilə sifariş vermiş hər qeydiyyatlı müştəriyə bu qədər bal yazılır. Qonaqlar bal qazanmır.</p>
+
+      <div className="ord-segment" role="radiogroup" aria-label="Bal sistemi">
+        <button type="button" role="radio" aria-checked={enabled} className={enabled ? 'active' : ''} onClick={() => setEnabled(true)}>Açıq</button>
+        <button type="button" role="radio" aria-checked={!enabled} className={!enabled ? 'active' : ''} onClick={() => setEnabled(false)}>Söndürülüb</button>
+      </div>
+
+      {enabled && (
+        <>
+          <label className="ord-amount-field">
+            <input autoFocus inputMode="numeric" value={rawValue} onChange={(event) => setRawValue(event.target.value.replace(/\D/g, ''))} aria-label="Hər hesab üçün bal" />
+            <span>bal</span>
+          </label>
+          <div className="ord-presets">
+            {POINTS_PRESETS.map((preset) => (
+              <button key={preset} type="button" className={value === preset ? 'active' : ''} onClick={() => setRawValue(String(preset))}>+{preset}</button>
+            ))}
+          </div>
+          {!inRange(value) && <p className="ord-field-error">Bal 1 ilə 1000 arasında olmalıdır.</p>}
+
+          <button type="button" role="switch" aria-checked={gameEnabled} className={`ord-bill-row ord-bill-service ord-game-switch ${gameEnabled ? 'on' : ''}`} onClick={() => setGameEnabled(!gameEnabled)}>
+            <span><i className="ord-switch"><i /></i> Yemək gözləyərkən oyun</span>
+            <b>{gameEnabled ? 'açıqdır' : 'söndürülüb'}</b>
+          </button>
+          {gameEnabled && (
+            <>
+              <label className="ord-amount-field">
+                <input inputMode="numeric" value={rawGame} onChange={(event) => setRawGame(event.target.value.replace(/\D/g, ''))} aria-label="Oyunda udana bal" />
+                <span>bal</span>
+              </label>
+              {inRange(gameValue)
+                ? <p className="ord-field-hint">Hədəfə çatan və ya rekordunu yeniləyən müştəriyə hər hesabda bir dəfə +{gameValue} bal. Balı çox olana oyun çətinləşir.</p>
+                : <p className="ord-field-error">Bal 1 ilə 1000 arasında olmalıdır.</p>}
+            </>
+          )}
+        </>
+      )}
+
+      <div className="ord-confirm-actions">
+        <button type="button" className="ord-secondary" onClick={onClose} disabled={busy}>Geri</button>
+        <button type="submit" className="ord-primary" disabled={busy || !valid}>{busy ? 'Saxlanılır…' : 'Yadda saxla'}</button>
       </div>
     </form>
   )

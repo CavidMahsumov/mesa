@@ -15,6 +15,8 @@ namespace Restaurant.Application.Features.MenuItems.Dtos
         decimal Price,
         string? ImageUrl,
         bool IsAvailable,
-        Guid? StationId
+        Guid? StationId,
+        // Hədiyyə qiyməti (balla); null = balla alınmır.
+        int? RewardPoints
     );
 }

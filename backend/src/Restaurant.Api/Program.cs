@@ -5,8 +5,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Restaurant.Api.Hubs;
+using Restaurant.Api.Workers;
 using Restaurant.Application.Features.Auth;
 using Restaurant.Application.Features.Customers;
+using Restaurant.Application.Features.Games;
 using Restaurant.Application.Features.Ingredients.Commands;
 using Restaurant.Application.Features.Ingredients.Queries;
 using Restaurant.Application.Features.MenuCategories.Commands;
@@ -14,19 +16,26 @@ using Restaurant.Application.Features.MenuCategories.Queries;
 using Restaurant.Application.Features.MenuItems.Commands;
 using Restaurant.Application.Features.MenuItems.Queries;
 using Restaurant.Application.Features.Orders.Commands;
+using Restaurant.Application.Features.Payments;
 using Restaurant.Application.Features.Reports;
+using Restaurant.Application.Features.Reservations;
+using Restaurant.Application.Features.Restaurants;
 using Restaurant.Application.Features.Tables.Commands;
 using Restaurant.Application.Features.Tables.Queries;
 using Restaurant.Domain.Entities;
+using Restaurant.Infrastructure.Features.Games;
 using Restaurant.Infrastructure.Features.Ingredients;
 using Restaurant.Infrastructure.Features.MenuCategories;
 using Restaurant.Infrastructure.Features.MenuItems;
 using Restaurant.Infrastructure.Features.Orders;
+using Restaurant.Infrastructure.Features.Payments;
 using Restaurant.Infrastructure.Features.Reports;
+using Restaurant.Infrastructure.Features.Reservations;
 using Restaurant.Infrastructure.Features.Tables;
 using Restaurant.Infrastructure.Identity;
 using Restaurant.Infrastructure.Persistence;
 using System.Text;
+using System.Threading.RateLimiting;
 var builder = WebApplication.CreateBuilder(args);
 
 var connectionString =
@@ -76,6 +85,7 @@ builder.Services
     });
 
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IRestaurantAccountService, RestaurantAccountService>();
 
 builder.Services.AddCors(options =>
 {
@@ -85,6 +95,29 @@ builder.Services.AddCors(options =>
             .AllowAnyMethod()
             .AllowCredentials());
 
+});
+
+// Şifrə yoxlamaq (brute force) üçün saysız cəhdin qarşısı: hər IP üçün dəqiqədə məhdud sorğu.
+// Qeydiyyat/qonaq girişi daha genişdir — restoranın Wi-Fi-ında bütün qonaqlar eyni IP ilə görünür.
+builder.Services.AddRateLimiter(options =>
+{
+    static Func<HttpContext, RateLimitPartition<string>> PerMinute(int limit) => context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1) });
+
+    options.AddPolicy("login", PerMinute(20));
+    options.AddPolicy("register", PerMinute(60));
+    // Yeni restoran hər gün yaranmır: bir ünvandan saatda məhdud.
+    options.AddPolicy("signup", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromHours(1) }));
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new { message = "Çox cəhd oldu. Bir dəqiqə gözlə və yenidən yoxla." }, cancellationToken);
+    };
 });
 
 builder.Services.AddControllers();
@@ -144,6 +177,11 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<IIngredientCommandService, IngredientCommandService>();
 builder.Services.AddScoped<IIngredientQueryService, IngredientQueryService>();
 builder.Services.AddScoped<IRevenueReportService, RevenueReportService>();
+// Ödəniş hələlik saxtadır; Stripe gələndə yalnız bu sətir dəyişəcək.
+builder.Services.AddSingleton<IPaymentProvider, FakePaymentProvider>();
+builder.Services.AddScoped<IReservationService, ReservationService>();
+builder.Services.AddHostedService<ReservationWorker>();
+builder.Services.AddScoped<IGameService, GameService>();
 builder.Services.AddScoped<ICustomerAuthService, CustomerAuthService>();
 builder.Services.AddScoped<IPasswordHasher<Customer>, PasswordHasher<Customer>>();
 var app = builder.Build();
@@ -162,6 +200,7 @@ if (!app.Environment.IsDevelopment())
 app.UseCors("WebClient");
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapControllers();
 app.MapHub<OrdersHub>("/hubs/orders");
 

@@ -19,6 +19,11 @@ export type KitchenOrderLine = {
   stationId?: string | null
   stationName?: string | null
   stationIcon?: string | null
+  // Yeməyi müştəri özü QR ilə sifariş edib.
+  orderedByCustomer?: boolean
+  // Balla alınan hədiyyə yemək; adi yeməkdə 0.
+  redeemedPoints?: number
+  servedAt?: string | null
 }
 
 export type KitchenOrder = {
@@ -39,6 +44,8 @@ export type KitchenOrder = {
   discountValue: number
   discountAmount: number
   totalAmount: number
+  // Rezervdə qabaqcadan ödənilib, hesab bağlananda çıxılır.
+  prepaidAmount?: number
   items: KitchenOrderLine[]
 }
 
@@ -59,6 +66,10 @@ export const getOpenOrders = (token: string, station?: string) =>
 
 export const markOrderItemReady = (token: string, orderItemId: string) =>
   authorizedRequest<void>(token, `/api/orders/items/${orderItemId}/ready`, 'PATCH')
+
+// Səhv yerə düşən yemək başqa hazırlanma yerinə keçir; null — əsas Mətbəx.
+export const moveOrderItem = (token: string, orderItemId: string, stationId: string | null) =>
+  authorizedRequest<void>(token, `/api/orders/items/${orderItemId}/station`, 'PATCH', { stationId })
 
 export const errorStatus = (error: unknown) =>
   error instanceof Error && 'status' in error ? Number((error as Error & { status: number }).status) : 0

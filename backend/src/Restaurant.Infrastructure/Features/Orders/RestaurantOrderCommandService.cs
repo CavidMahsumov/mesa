@@ -1,6 +1,8 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Restaurant.Application.Features.Orders.Commands;
 using Restaurant.Application.Features.Orders.Dtos;
+using Restaurant.Application.Features.Payments;
 using Restaurant.Domain.Entities;
 using Restaurant.Domain.Enums;
 using Restaurant.Infrastructure.Features.Stations;
@@ -18,10 +20,12 @@ namespace Restaurant.Infrastructure.Features.Orders
     public class RestaurantOrderCommandService : IRestaurantOrderCommandService
     {
         private readonly RestaurantDbContext _dbContext;
+        private readonly IPaymentProvider _payments;
 
-        public RestaurantOrderCommandService(RestaurantDbContext dbContext)
+        public RestaurantOrderCommandService(RestaurantDbContext dbContext, IPaymentProvider payments)
         {
             _dbContext = dbContext;
+            _payments = payments;
         }
 
         public Task<IReadOnlyList<RestaurantOrderDto>> GetOpenAsync(
@@ -88,8 +92,10 @@ namespace Restaurant.Infrastructure.Features.Orders
                         var (stationName, stationIcon) = DescribeStation(stations, item.StationId);
                         return new OrderLineDto(item.Id, item.MenuItemName, item.UnitPrice,
                             item.Quantity, item.KitchenStatus, item.Notes, item.SentToKitchenAt,
-                            item.StationId, stationName, stationIcon);
-                    }).ToArray());
+                            item.StationId, stationName, stationIcon, item.OrderedByCustomerId.HasValue, item.RedeemedPoints,
+                            item.ServedAt);
+                    }).ToArray(),
+                    order.PrepaidAmount);
             })
             // Filtr varsa, bu məntəqəyə aid sətri olmayan sifarişlər göstərilmir.
             .Where(dto => stationFilter is null || dto.Items.Count > 0)
@@ -172,6 +178,7 @@ namespace Restaurant.Infrastructure.Features.Orders
                 if (order is null) return false;
 
                 order.CancelItem(orderItemId);
+                RefundRedeemedPoints(order, [orderItemId]);
 
                 await ReturnConsumedStockAsync(tenantId, [orderItemId], cancelledByUserId, cancellationToken);
 
@@ -181,10 +188,89 @@ namespace Restaurant.Infrastructure.Features.Orders
             }
             catch
             {
-                await transaction.RollbackAsync(cancellationToken);
+                await transaction.DisposeAsync();
                 throw;
             }
         }
+
+        public async Task<bool> WriteOffItemAsync(
+            Guid tenantId,
+            Guid orderItemId,
+            Guid adminId,
+            string reason,
+            CancellationToken cancellationToken = default)
+        {
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable, cancellationToken);
+            try
+            {
+                var order = await _dbContext.RestaurantOrders
+                    .Include(x => x.Items)
+                    .SingleOrDefaultAsync(x => x.TenantId == tenantId
+                        && x.Status == OrderStatus.Open
+                        && x.Items.Any(item => item.Id == orderItemId), cancellationToken);
+                if (order is null) return false;
+
+                order.WriteOffItem(orderItemId, reason);
+                RefundRedeemedPoints(order, [orderItemId]);
+
+                // Ərzaq sərfdən itkiyə keçir: qalıq dəyişmir, amma anbar tarixçəsində itki kimi görünür.
+                await ReturnConsumedStockAsync(tenantId, [orderItemId], adminId, cancellationToken, reason.Trim());
+
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return true;
+            }
+            catch
+            {
+                await transaction.DisposeAsync();
+                throw;
+            }
+        }
+
+        public async Task<bool> SetItemServedAsync(
+            Guid tenantId,
+            Guid orderItemId,
+            Guid? waiterId,
+            bool served,
+            CancellationToken cancellationToken = default)
+        {
+            var item = await FindOpenItemAsync(tenantId, orderItemId, waiterId, cancellationToken);
+            if (item is null) return false;
+
+            item.SetServed(served);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
+        public async Task<bool> MoveItemToStationAsync(
+            Guid tenantId,
+            Guid orderItemId,
+            Guid? stationId,
+            OrderStationFilter? requiredStation,
+            CancellationToken cancellationToken = default)
+        {
+            var item = await FindOpenItemAsync(tenantId, orderItemId, null, cancellationToken);
+            if (item is null) return false;
+            if (requiredStation is not null && item.StationId != requiredStation.StationId)
+                throw new UnauthorizedAccessException("Bu sətir başqa məntəqəyə aiddir.");
+            if (stationId.HasValue && !await _dbContext.Stations.AnyAsync(
+                    station => station.Id == stationId.Value && station.TenantId == tenantId && station.IsActive, cancellationToken))
+                throw new InvalidOperationException("Seçilən məntəqə tapılmadı və ya aktiv deyil.");
+
+            item.MoveToStation(stationId);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
+        private Task<OrderItem?> FindOpenItemAsync(
+            Guid tenantId, Guid orderItemId, Guid? waiterId, CancellationToken cancellationToken) =>
+            _dbContext.OrderItems.SingleOrDefaultAsync(item => item.Id == orderItemId
+                && item.TenantId == tenantId
+                && _dbContext.RestaurantOrders.Any(order => order.Id == item.RestaurantOrderId
+                    && order.TenantId == tenantId
+                    && order.Status == OrderStatus.Open
+                    && (waiterId == null || order.WaiterId == waiterId)), cancellationToken);
 
         public async Task<bool> CompleteAsync(
             Guid tenantId,
@@ -203,8 +289,99 @@ namespace Restaurant.Infrastructure.Features.Orders
             if (order is null) return false;
 
             order.Complete(cashAmount, cardAmount);
+            // Hesabın bağlanması və bal eyni SaveChanges ilə yazılır: biri alınmasa, heç biri yazılmır.
+            await AwardPointsAsync(order, cancellationToken);
+
+            var reservation = order.ReservationId.HasValue
+                ? await _dbContext.Reservations.SingleOrDefaultAsync(
+                    x => x.Id == order.ReservationId.Value && x.TenantId == tenantId, cancellationToken)
+                : null;
+            if (reservation is { IsActive: true })
+                reservation.CompleteWithBill(order.CompletedAt!.Value, order.PrepaidAmount);
+
             await _dbContext.SaveChangesAsync(cancellationToken);
+
+            // Hesab qabaqcadan ödəniləndən az olubsa, qalan məbləğ müştəriyə qaytarılır.
+            if (reservation is { RefundedAmount: > 0, PaymentStatus: ReservationPaymentStatus.Applied })
+                await _payments.RefundAsync(reservation.PaymentReference, reservation.RefundedAmount, cancellationToken);
             return true;
+        }
+
+        // Hesab bağlananda: bu hesabda QR ilə yemək sifariş etmiş hər qeydiyyatlı müştəriyə bir dəfə bal yazılır.
+        // Qonaq bal almır; hesab bağlanmazdan əvvəl qeydiyyatdan keçibsə, artıq qonaq sayılmır və bal alır.
+        private async Task AwardPointsAsync(RestaurantOrder order, CancellationToken cancellationToken)
+        {
+            var settings = await _dbContext.Tenants.AsNoTracking()
+                .Where(tenant => tenant.Id == order.TenantId)
+                .Select(tenant => new { tenant.PointsEnabled, tenant.PointsPerOrder })
+                .SingleAsync(cancellationToken);
+            if (!settings.PointsEnabled || settings.PointsPerOrder <= 0) return;
+
+            // Yalnız pulla alınan yemək bal qazandırır: təkcə hədiyyə alan müştəri həmin hesabdan yenidən bal toplamır.
+            var customerIds = order.Items
+                .Where(item => item.OrderedByCustomerId.HasValue && !item.CancelledAt.HasValue && item.RedeemedPoints == 0)
+                .Select(item => item.OrderedByCustomerId!.Value)
+                .Distinct()
+                .ToArray();
+            if (customerIds.Length == 0) return;
+
+            var registeredIds = await _dbContext.Customers
+                .Where(customer => customerIds.Contains(customer.Id) && customer.PasswordHash != null)
+                .Select(customer => customer.Id)
+                .ToListAsync(cancellationToken);
+            var alreadyAwarded = await _dbContext.CustomerPointTransactions
+                .Where(transaction => transaction.RestaurantOrderId == order.Id && transaction.Type == PointTransactionType.Earned)
+                .Select(transaction => transaction.CustomerId)
+                .ToListAsync(cancellationToken);
+
+            foreach (var customerId in registeredIds.Except(alreadyAwarded))
+                _dbContext.CustomerPointTransactions.Add(
+                    CustomerPointTransaction.Earned(customerId, order.TenantId, order.Id, settings.PointsPerOrder));
+        }
+
+        // Ləğv olunan hədiyyə yeməyin balı müştəriyə qayıdır.
+        private void RefundRedeemedPoints(RestaurantOrder order, IReadOnlyCollection<Guid> cancelledItemIds)
+        {
+            foreach (var item in order.Items.Where(item => cancelledItemIds.Contains(item.Id)
+                         && item.RedeemedPoints > 0 && item.OrderedByCustomerId.HasValue))
+                _dbContext.CustomerPointTransactions.Add(CustomerPointTransaction.Refunded(
+                    item.OrderedByCustomerId!.Value, order.TenantId, order.Id, item.Id, item.RedeemedPoints));
+        }
+
+        // Balans kifayət etməsə və ya yemək hədiyyə deyilsə, sifariş bütövlükdə qəbul olunmur.
+        // Serializable tranzaksiyanın içində çağırılır — eyni bal iki telefondan xərclənə bilməz.
+        private async Task EnsureCanRedeemAsync(
+            Tenant tenant,
+            Guid? customerId,
+            IReadOnlyList<CreateOrderItemRequest> items,
+            IReadOnlyDictionary<Guid, MenuItem> menuItemsById,
+            CancellationToken cancellationToken)
+        {
+            var redeemed = items.Where(item => item.Redeem).ToArray();
+            if (redeemed.Length == 0) return;
+
+            if (!customerId.HasValue)
+                throw new InvalidOperationException("Hədiyyəni yalnız müştəri öz balı ilə ala bilər.");
+            if (!tenant.PointsEnabled)
+                throw new InvalidOperationException("Bu restoranda bal sistemi söndürülüb.");
+            if (!await _dbContext.Customers.AnyAsync(
+                    customer => customer.Id == customerId.Value && customer.PasswordHash != null, cancellationToken))
+                throw new InvalidOperationException("Hədiyyə almaq üçün qeydiyyatdan keç.");
+
+            var cost = 0;
+            foreach (var item in redeemed)
+            {
+                var menuItem = menuItemsById[item.MenuItemId];
+                if (menuItem.RewardPoints is null)
+                    throw new InvalidOperationException($"{menuItem.Name} balla alınmır.");
+                cost = checked(cost + menuItem.RewardPoints.Value * item.Quantity);
+            }
+
+            var balance = await _dbContext.CustomerPointTransactions
+                .Where(transaction => transaction.CustomerId == customerId.Value && transaction.TenantId == tenant.Id)
+                .SumAsync(transaction => transaction.Points, cancellationToken);
+            if (balance < cost)
+                throw new InvalidOperationException($"Balın kifayət etmir: lazımdır {cost}, balın {balance}.");
         }
 
         public async Task<bool> CancelAsync(
@@ -231,6 +408,12 @@ namespace Restaurant.Infrastructure.Features.Orders
                 foreach (var itemId in itemIdsToCancel)
                     order.CancelItem(itemId);
                 order.Cancel();
+                RefundRedeemedPoints(order, itemIdsToCancel);
+
+                // Rezerv qalır: müştəri yenidən sifariş versə, ödədiyi məbləğ yeni hesaba keçir.
+                var reservation = await _dbContext.Reservations
+                    .SingleOrDefaultAsync(x => x.TenantId == tenantId && x.RestaurantOrderId == order.Id, cancellationToken);
+                reservation?.DetachOrder();
 
                 await ReturnConsumedStockAsync(tenantId, itemIdsToCancel, cancelledByUserId, cancellationToken);
 
@@ -240,7 +423,7 @@ namespace Restaurant.Infrastructure.Features.Orders
             }
             catch
             {
-                await transaction.RollbackAsync(cancellationToken);
+                await transaction.DisposeAsync();
                 throw;
             }
         }
@@ -351,7 +534,7 @@ namespace Restaurant.Infrastructure.Features.Orders
             }
             catch
             {
-                await transaction.RollbackAsync(cancellationToken);
+                await transaction.DisposeAsync();
                 throw;
             }
         }
@@ -360,7 +543,7 @@ namespace Restaurant.Infrastructure.Features.Orders
             from user in _dbContext.Users
             join userRole in _dbContext.UserRoles on user.Id equals userRole.UserId
             join role in _dbContext.Roles on userRole.RoleId equals role.Id
-            where user.TenantId == tenantId && user.IsActive && role.Name == "Waiter"
+            where user.TenantId == tenantId && user.IsActive && user.IsOnShift && role.Name == "Waiter"
             select user;
 
         private Task<RestaurantOrder?> FindOpenOrderAsync(
@@ -378,7 +561,9 @@ namespace Restaurant.Infrastructure.Features.Orders
             Guid tenantId,
             IReadOnlyCollection<Guid> orderItemIds,
             Guid returnedByUserId,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            // Verilibsə, qaytarılan ərzaq dərhal itki kimi silinir.
+            string? wasteReason = null)
         {
             if (orderItemIds.Count == 0) return;
 
@@ -403,27 +588,129 @@ namespace Restaurant.Infrastructure.Features.Orders
                     returnedByUserId,
                     $"Returned after cancelling order item {consumption.OrderItemId}",
                     consumption.OrderItemId));
+                if (wasteReason is null) continue;
+
+                _dbContext.StockMovements.Add(ingredientsById[consumption.IngredientId].ApplyMovement(
+                    -Math.Abs(consumption.QuantityChange),
+                    StockMovementType.Waste,
+                    returnedByUserId,
+                    wasteReason,
+                    consumption.OrderItemId));
             }
         }
 
-        public async Task<CreateRestaurantOrderResult> CreateAsync(
+        public Task<CreateRestaurantOrderResult> CreateAsync(
             Guid tenantId,
             Guid waiterId,
             CreateRestaurantOrderRequest request,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default) =>
+            CreateWithRetryAsync(tenantId, waiterId, null, request, null, cancellationToken);
+
+        public Task<CreateRestaurantOrderResult> CreateForCustomerAsync(
+            Guid tenantId,
+            Guid customerId,
+            CreateRestaurantOrderRequest request,
+            CancellationToken cancellationToken = default) =>
+            CreateWithRetryAsync(tenantId, null, customerId, request, null, cancellationToken);
+
+        public Task<CreateRestaurantOrderResult> CreateForReservationAsync(
+            Reservation reservation,
+            CancellationToken cancellationToken = default) =>
+            CreateWithRetryAsync(
+                reservation.TenantId,
+                null,
+                reservation.CustomerId,
+                new CreateRestaurantOrderRequest(
+                    reservation.TableId,
+                    null,
+                    reservation.Items.Select(item => new CreateOrderItemRequest(item.MenuItemId, item.Quantity, item.Notes)).ToArray()),
+                reservation,
+                cancellationToken);
+
+        public async Task<IReadOnlyList<CustomerOrderLineDto>> GetCustomerItemsAsync(
+            Guid tenantId,
+            Guid tableId,
+            Guid customerId,
+            CancellationToken cancellationToken = default) =>
+            await (
+                from item in _dbContext.OrderItems.AsNoTracking()
+                join order in _dbContext.RestaurantOrders.AsNoTracking() on item.RestaurantOrderId equals order.Id
+                where order.TenantId == tenantId
+                    && order.TableId == tableId
+                    && order.Status == OrderStatus.Open
+                    && item.OrderedByCustomerId == customerId
+                    && item.CancelledAt == null
+                orderby item.SentToKitchenAt
+                select new CustomerOrderLineDto(item.Id, item.MenuItemName, item.Quantity, item.UnitPrice,
+                    item.KitchenStatus, item.Notes, item.SentToKitchenAt, item.RedeemedPoints))
+                .ToListAsync(cancellationToken);
+
+        // İki masa eyni anda sifariş verəndə Postgres birini 40001 ilə dayandırır — istifadəçiyə xəta göstərmək əvəzinə təkrar olunur.
+        private async Task<CreateRestaurantOrderResult> CreateWithRetryAsync(
+            Guid tenantId,
+            Guid? requestedWaiterId,
+            Guid? customerId,
+            CreateRestaurantOrderRequest request,
+            Reservation? dueReservation,
+            CancellationToken cancellationToken)
+        {
+            const int maxAttempts = 4;
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return await CreateCoreAsync(
+                        tenantId, requestedWaiterId, customerId, request, dueReservation, cancellationToken);
+                }
+                catch (Exception exception) when (IsSerializationConflict(exception))
+                {
+                    if (attempt == maxAttempts)
+                        throw new InvalidOperationException("Sistem bu an məşğuldur. Sifarişi bir də göndər.");
+                    _dbContext.ChangeTracker.Clear();
+                    await Task.Delay(Random.Shared.Next(20, 60) * attempt, cancellationToken);
+                }
+            }
+        }
+
+        private static bool IsSerializationConflict(Exception? exception)
+        {
+            for (; exception is not null; exception = exception.InnerException)
+                if (exception is PostgresException { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected
+                    // Masada eyni anda iki açıq hesab yaranmır (unikal indeks) — təkrarda mövcud hesaba əlavə olunur.
+                    or PostgresErrorCodes.UniqueViolation })
+                    return true;
+            return false;
+        }
+
+        // Ofisiant (requestedWaiterId) və ya müştəri (customerId) sifarişi — qalan qaydalar eynidir.
+        private async Task<CreateRestaurantOrderResult> CreateCoreAsync(
+            Guid tenantId,
+            Guid? requestedWaiterId,
+            Guid? customerId,
+            CreateRestaurantOrderRequest request,
+            Reservation? dueReservation,
+            CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
             if (tenantId == Guid.Empty)
                 throw new ArgumentException("Tenant ID cannot be empty.", nameof(tenantId));
 
-            if (waiterId == Guid.Empty)
-                throw new ArgumentException("Waiter ID cannot be empty.", nameof(waiterId));
+            if (requestedWaiterId is null && customerId is null)
+                throw new ArgumentException("Sifarişi ofisiant və ya müştəri verməlidir.");
 
-            var waiterExists = await _dbContext.Users.AnyAsync(
-                user => user.Id == waiterId && user.TenantId == tenantId && user.IsActive,
-                cancellationToken);
-            if (!waiterExists)
-                throw new InvalidOperationException("Waiter was not found or is inactive.");
+            if (requestedWaiterId == Guid.Empty)
+                throw new ArgumentException("Waiter ID cannot be empty.", nameof(requestedWaiterId));
+
+            if (requestedWaiterId.HasValue)
+            {
+                var waiter = await _dbContext.Users
+                    .Where(user => user.Id == requestedWaiterId.Value && user.TenantId == tenantId && user.IsActive)
+                    .Select(user => new { user.IsOnShift })
+                    .SingleOrDefaultAsync(cancellationToken)
+                    ?? throw new InvalidOperationException("Waiter was not found or is inactive.");
+                if (!waiter.IsOnShift)
+                    throw new InvalidOperationException("Növbədə deyilsən. Masalar ekranında növbəni aç.");
+            }
 
             if (request.TableId == Guid.Empty)
                 throw new ArgumentException("Table ID cannot be empty.", nameof(request));
@@ -474,15 +761,31 @@ namespace Restaurant.Infrastructure.Features.Orders
                     .OrderBy(x => x.CreatedAt)
                     .FirstOrDefaultAsync(cancellationToken);
 
-                if (existingOrder is not null && existingOrder.WaiterId != waiterId)
-                {
-                    var ownerName = await _dbContext.Users
-                        .Where(user => user.Id == existingOrder.WaiterId && user.TenantId == tenantId)
-                        .Select(user => user.FullName)
-                        .FirstOrDefaultAsync(cancellationToken);
+                // Rezervin yeməkləri başqa müştərinin hesabına qarışmasın — masa boşalana qədər gözləyir.
+                if (dueReservation is not null && existingOrder is not null && existingOrder.ReservationId != dueReservation.Id)
+                    throw new InvalidOperationException("Masada hələ başqa açıq hesab var — rezervin yeməkləri mətbəxə göndərilmədi.");
 
-                    throw new InvalidOperationException(
-                        $"Bu masaya {ownerName ?? "başqa ofisiant"} xidmət edir.");
+                Guid waiterId;
+                if (customerId.HasValue)
+                {
+                    // Müştəri sifarişi: masanın ofisiantı varsa onda qalır, yoxdursa ən az masası olan aktiv ofisianta verilir.
+                    waiterId = existingOrder?.WaiterId
+                        ?? await PickLeastBusyWaiterAsync(tenantId, cancellationToken)
+                        ?? throw new InvalidOperationException("Hazırda xidmət edən ofisiant yoxdur. Zəhmət olmasa ofisianta yaxınlaşın.");
+                }
+                else
+                {
+                    waiterId = requestedWaiterId!.Value;
+                    if (existingOrder is not null && existingOrder.WaiterId != waiterId)
+                    {
+                        var ownerName = await _dbContext.Users
+                            .Where(user => user.Id == existingOrder.WaiterId && user.TenantId == tenantId)
+                            .Select(user => user.FullName)
+                            .FirstOrDefaultAsync(cancellationToken);
+
+                        throw new InvalidOperationException(
+                            $"Bu masaya {ownerName ?? "başqa ofisiant"} xidmət edir.");
+                    }
                 }
 
                 var menuItems = await _dbContext.MenuItems
@@ -500,6 +803,7 @@ namespace Restaurant.Infrastructure.Features.Orders
                         "One or more menu items were not found or are unavailable.");
 
                 var menuItemsById = menuItems.ToDictionary(x => x.Id);
+                await EnsureCanRedeemAsync(tenant, customerId, request.Items, menuItemsById, cancellationToken);
 
                 // Sətrin məntəqəsi: yeməyin öz məntəqəsi ?? kateqoriyanın ?? əsas mətbəx.
                 // Passiv məntəqə nəzərə alınmır ki, sətir heç kimə görünməz qalmasın.
@@ -522,6 +826,10 @@ namespace Restaurant.Infrastructure.Features.Orders
                         ? categoryStationId
                         : null;
                 }
+
+                // Rezervdə razılaşdırılan qiymət dəyişmir; adi sifarişdə menyunun indiki qiyməti götürülür.
+                decimal PriceOf(MenuItem menuItem) =>
+                    dueReservation?.Items.First(item => item.MenuItemId == menuItem.Id).UnitPrice ?? menuItem.Price;
 
                 var recipesByMenuItemId =
                     new Dictionary<Guid, List<RecipeItem>>();
@@ -607,14 +915,21 @@ namespace Restaurant.Infrastructure.Features.Orders
                 foreach (var requestedItem in request.Items)
                 {
                     var menuItem = menuItemsById[requestedItem.MenuItemId];
+                    var redeemedPoints = requestedItem.Redeem ? menuItem.RewardPoints!.Value * requestedItem.Quantity : 0;
 
                     var orderItem = order.AddItem(
                         menuItem.Id,
                         menuItem.Name,
-                        menuItem.Price,
+                        requestedItem.Redeem ? 0 : PriceOf(menuItem),
                         requestedItem.Quantity,
                         requestedItem.Notes,
-                        ResolveStationId(menuItem));
+                        ResolveStationId(menuItem),
+                        customerId,
+                        redeemedPoints);
+
+                    if (redeemedPoints > 0)
+                        _dbContext.CustomerPointTransactions.Add(CustomerPointTransaction.Redeemed(
+                            customerId!.Value, tenantId, order.Id, orderItem.Id, redeemedPoints));
 
                     if (addedToExisting)
                         _dbContext.OrderItems.Add(orderItem);
@@ -642,16 +957,68 @@ namespace Restaurant.Infrastructure.Features.Orders
                 if (!addedToExisting)
                     _dbContext.RestaurantOrders.Add(order);
 
+                await AttachReservationAsync(order, customerId, dueReservation?.Id, cancellationToken);
+
                 await _dbContext.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
 
-                return new CreateRestaurantOrderResult(order.Id, addedToExisting);
+                return new CreateRestaurantOrderResult(order.Id, addedToExisting, waiterId, table.Number);
             }
             catch
             {
-                await transaction.RollbackAsync(cancellationToken);
+                await transaction.DisposeAsync();
                 throw;
             }
+        }
+
+        // Bu masanın indiki rezervini hesaba bağlayır: ya müştərinin öz rezervidir, ya da işçi "gəldi" qeyd edib.
+        private async Task AttachReservationAsync(
+            RestaurantOrder order, Guid? customerId, Guid? dueReservationId, CancellationToken cancellationToken)
+        {
+            if (order.ReservationId.HasValue && dueReservationId is null) return;
+
+            var now = DateTimeOffset.UtcNow;
+            var soon = now.AddMinutes(30);
+            var reservation = await _dbContext.Reservations
+                .Include(x => x.Items)
+                .Where(x => x.TenantId == order.TenantId && x.TableId == order.TableId)
+                .Where(x => x.Status == ReservationStatus.Confirmed || x.Status == ReservationStatus.Seated)
+                .Where(x => x.RestaurantOrderId == null || x.RestaurantOrderId == order.Id)
+                .Where(x => dueReservationId != null
+                    ? x.Id == dueReservationId && x.SentToKitchenAt == null
+                    : x.StartsAt <= soon && (x.EndsAt == null || x.EndsAt > now)
+                        && (x.Status == ReservationStatus.Seated || x.CustomerId == customerId))
+                .OrderBy(x => x.StartsAt)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (reservation is null)
+            {
+                if (dueReservationId.HasValue)
+                    throw new InvalidOperationException("Rezerv artıq aktiv deyil və ya yeməkləri göndərilib.");
+                return;
+            }
+
+            order.AttachReservation(reservation.Id, reservation.PaidAmount);
+            reservation.AttachOrder(order.Id);
+            if (dueReservationId.HasValue) reservation.MarkSentToKitchen(now);
+        }
+
+        // Ən az açıq hesabı olan aktiv ofisiant; ofisiant yoxdursa null.
+        private async Task<Guid?> PickLeastBusyWaiterAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            var waiterIds = await ActiveWaitersQuery(tenantId)
+                .Select(user => user.Id)
+                .ToListAsync(cancellationToken);
+            if (waiterIds.Count == 0) return null;
+
+            var openCounts = await _dbContext.RestaurantOrders
+                .Where(order => order.TenantId == tenantId
+                    && order.Status == OrderStatus.Open
+                    && waiterIds.Contains(order.WaiterId))
+                .GroupBy(order => order.WaiterId)
+                .Select(group => new { WaiterId = group.Key, Count = group.Count() })
+                .ToDictionaryAsync(x => x.WaiterId, x => x.Count, cancellationToken);
+
+            return waiterIds.OrderBy(id => openCounts.GetValueOrDefault(id)).First();
         }
     }
 }

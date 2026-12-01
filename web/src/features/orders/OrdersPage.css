@@ -111,6 +111,7 @@ button.ord-summary-card:hover { border-color: #b9c2a5; transform: translateY(-2p
 .ord-line-station.own { background: #fbefdc; color: #93651d; }
 .ord-line-note { color: #a0715f !important; font-style: italic; }
 .ord-line-added { color: #5f7149 !important; font-weight: 700; }
+.ord-line-customer { color: #9a4329 !important; font-weight: 700; }
 .ord-line-sum { color: #293a30; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ord-line-cooking { background: linear-gradient(90deg, rgba(251, 239, 220, 0.55), transparent); }
 .ord-line-actions { grid-column: 2 / -1; display: flex; gap: 6px; margin-top: 6px; }
@@ -173,7 +174,8 @@ button.ord-summary-card:hover { border-color: #b9c2a5; transform: translateY(-2p
 .ord-toast-error .ord-toast-mark { background: #db6c49; color: #fff; }
 
 /* Başlıqdakı servis faizi ayarı */
-.ord-heading-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.ord-heading-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.ord-heading-row > .admin-intro { flex: 1 1 320px; }
 .ord-setting-chip { display: inline-flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 14px 8px 8px; border: 1px solid #b7c79a; background: #f1f5e6; font-family: Inter, system-ui, sans-serif; text-align: left; cursor: pointer; transition: transform .15s, box-shadow .15s; }
 .ord-setting-chip:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(79, 106, 54, 0.12); }
 .ord-setting-chip small, .ord-setting-chip b { display: block; }
@@ -288,3 +290,11 @@ button.ord-summary-card:hover { border-color: #b9c2a5; transform: translateY(-2p
 .ord-transfer-list button.active { border-color: #293a30; background: #293a30; color: #f7f5ed; }
 .ord-transfer-list i { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%; background: #d9e2bf; color: #1d2a24; font: 500 15px Georgia, serif; font-style: normal; }
 .ord-transfer-loading { display: flex; justify-content: center; padding: 24px 0 8px; }
+
+.ord-line-gift { color: #b07b25 !important; font-weight: 700; }
+.ord-line-served { color: #4f6a36 !important; }
+.ord-prepaid { padding: 10px 0 0; }
+.ord-prepaid > div { display: flex; justify-content: space-between; padding: 4px 0; color: #5d665a; font-size: 14px; }
+.ord-prepaid > div:last-child { color: #4f6a36; font-weight: 700; }
+.ord-waste-field input { font-size: 17px !important; }
+.ord-game-switch { width: 100%; margin-top: 18px; padding: 12px; border: 1px solid #e3e4dc; background: #f5f5f1; }

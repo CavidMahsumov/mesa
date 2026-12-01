@@ -33,3 +33,5 @@
   .adm-sidebar .admin-sidebar-bottom { display: flex; position: absolute; top: 12px; right: 14px; margin: 0; padding: 0; border: 0; }
   .adm-sidebar .admin-sidebar-bottom > span { display: none; }
 }
+.admin-restaurant > span:last-child { min-width: 0; }
+.admin-restaurant b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

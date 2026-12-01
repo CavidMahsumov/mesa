@@ -17,8 +17,19 @@ public class OrderItem
     public DateTimeOffset? ReadyAt { get; private set; }
     public string? Notes { get; private set; }
     public DateTimeOffset? CancelledAt { get; private set; }
+    // Hazır yemək silinibsə (yerə düşüb, geri qaytarılıb...) səbəbi; adi ləğvdə null.
+    public const int WasteReasonMaxLength = 200;
+    public string? WasteReason { get; private set; }
+    // Ofisiant yeməyi masaya verəndə yazılır.
+    public DateTimeOffset? ServedAt { get; private set; }
     // Sifariş anında təyin olunan məntəqə; null = əsas mətbəx
     public Guid? StationId { get; private set; }
+    public Guid? OrderedByCustomerId
+    {
+        get; private set;
+    }
+    // Yemək balla alınıbsa, xərclənən bal (qiyməti 0 ₼ olur); adi yeməkdə 0.
+    public int RedeemedPoints { get; private set; }
 
     private OrderItem() { } // EF Core üçün
 
@@ -30,8 +41,13 @@ public class OrderItem
         decimal unitPrice,
         int quantity,
         string? notes,
-        Guid? stationId = null)
+        Guid? stationId = null,
+        Guid? orderedByCustomerId = null,
+        int redeemedPoints = 0)
     {
+        if (redeemedPoints < 0)
+            throw new ArgumentOutOfRangeException(nameof(redeemedPoints));
+
         if (tenantId == Guid.Empty)
             throw new ArgumentException("Tenant ID cannot be empty.", nameof(tenantId));
 
@@ -60,6 +76,8 @@ public class OrderItem
         SentToKitchenAt = DateTimeOffset.UtcNow;
         Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
         StationId = stationId == Guid.Empty ? null : stationId;
+        OrderedByCustomerId = orderedByCustomerId;
+        RedeemedPoints = redeemedPoints;
     }
 
     public void MarkReady()
@@ -84,6 +102,37 @@ public class OrderItem
                 "A ready order item cannot be cancelled. Record it as waste instead.");
 
         CancelledAt = DateTimeOffset.UtcNow;
+    }
+
+    // Hazır yeməyi hesabdan çıxarır; ərzaq artıq işlənib, anbara qayıtmır.
+    public void WriteOff(string reason)
+    {
+        if (CancelledAt.HasValue)
+            throw new InvalidOperationException("Bu yemək artıq ləğv olunub.");
+        if (KitchenStatus != KitchenStatus.Ready)
+            throw new InvalidOperationException("Yalnız hazır yemək itki kimi silinir. Hazır olmayan yeməyi ləğv et.");
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > WasteReasonMaxLength)
+            throw new ArgumentException($"Səbəb yazılmalıdır (ən çox {WasteReasonMaxLength} simvol).");
+
+        WasteReason = reason.Trim();
+        CancelledAt = DateTimeOffset.UtcNow;
+    }
+
+    public void SetServed(bool served)
+    {
+        if (CancelledAt.HasValue || KitchenStatus != KitchenStatus.Ready)
+            throw new InvalidOperationException("Yalnız hazır yemək masaya verilə bilər.");
+
+        ServedAt = served ? ServedAt ?? DateTimeOffset.UtcNow : null;
+    }
+
+    // Səhv məntəqəyə düşən yemək (məs. içki mətbəxə) başqa məntəqəyə ötürülür.
+    public void MoveToStation(Guid? stationId)
+    {
+        if (CancelledAt.HasValue || KitchenStatus == KitchenStatus.Ready)
+            throw new InvalidOperationException("Hazır və ya ləğv olunmuş yemək ötürülmür.");
+
+        StationId = stationId;
     }
 }
 

@@ -13,6 +13,11 @@ namespace Restaurant.Application.Features.MenuItems.Queries
         Guid tenantId,
         CancellationToken cancellationToken = default);
 
+        // Hazırda həqiqətən sifariş verilə bilən yeməklər: mövcuddur və anbar nəzarəti açıqdırsa, resepti var.
+        Task<IReadOnlyList<MenuItemDto>> GetOrderableAsync(
+            Guid tenantId,
+            CancellationToken cancellationToken = default);
+
         Task<MenuItemDto?> GetByIdAsync(
             Guid tenantId,
             Guid menuItemId,

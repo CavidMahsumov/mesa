@@ -27,6 +27,9 @@ public class RestaurantDbContext
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<CustomerRefreshToken> CustomerRefreshTokens => Set<CustomerRefreshToken>();
+    public DbSet<CustomerPointTransaction> CustomerPointTransactions => Set<CustomerPointTransaction>();
+    public DbSet<Reservation> Reservations => Set<Reservation>();
+    public DbSet<GameSession> GameSessions => Set<GameSession>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -51,6 +54,39 @@ public class RestaurantDbContext
                 .HasForeignKey(x => x.CustomerId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
+
+        // Bal hərəkətləri: bir hesabdan bir müştəriyə bal yalnız bir dəfə yazıla bilər (unikal indeks).
+        modelBuilder.Entity<CustomerPointTransaction>(entity =>
+        {
+            entity.HasIndex(x => new { x.CustomerId, x.TenantId });
+            // Type = 1 — Earned: bir hesabdan bir müştəriyə bal yalnız bir dəfə yazılır.
+            entity.HasIndex(x => new { x.CustomerId, x.RestaurantOrderId })
+                .IsUnique()
+                .HasFilter("\"Type\" = 1");
+            // Type = 4 — Game: bir hesabdan oyun balı da yalnız bir dəfə.
+            entity.HasIndex(x => new { x.CustomerId, x.RestaurantOrderId }, "IX_CustomerPointTransactions_GameOncePerOrder")
+                .IsUnique()
+                .HasFilter("\"Type\" = 4");
+            // Bir hədiyyə yeməyin balı yalnız bir dəfə çıxılır və bir dəfə qaytarılır.
+            entity.HasIndex(x => new { x.OrderItemId, x.Type })
+                .IsUnique()
+                .HasFilter("\"OrderItemId\" IS NOT NULL");
+            entity.HasOne<Customer>()
+                .WithMany()
+                .HasForeignKey(x => x.CustomerId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Tenant>()
+                .WithMany()
+                .HasForeignKey(x => x.TenantId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Müştəri silinsə, sifariş sətri qalır — yalnız "kim sifariş verib" boşalır.
+        modelBuilder.Entity<OrderItem>()
+            .HasOne<Customer>()
+            .WithMany()
+            .HasForeignKey(x => x.OrderedByCustomerId)
+            .OnDelete(DeleteBehavior.SetNull);
 
         modelBuilder.Entity<RefreshToken>(entity =>
         {
@@ -92,6 +128,8 @@ public class RestaurantDbContext
 
         modelBuilder.Entity<ApplicationUser>(entity =>
         {
+            // Eyni email müxtəlif restoranlarda ola bilər, bir restoranda yox.
+            entity.HasIndex(x => new { x.TenantId, x.NormalizedEmail }).IsUnique();
             entity.HasOne<Station>()
                 .WithMany()
                 .HasForeignKey(x => x.StationId)
@@ -217,12 +255,68 @@ public class RestaurantDbContext
         // Restoranın servis faizi (məs. 10.00).
         modelBuilder.Entity<Tenant>(entity =>
         {
+            // İşçi kodla daxil olur — iki restoranın kodu eyni ola bilməz.
+            entity.HasIndex(x => x.RestaurantCode).IsUnique();
+
             entity.Property(x => x.ServiceChargePercent)
                 .HasPrecision(5, 2);
         });
 
+        modelBuilder.Entity<Tenant>().Property(x => x.ReservationDeposit).HasPrecision(10, 2);
+
+        modelBuilder.Entity<OrderItem>().Property(x => x.WasteReason).HasMaxLength(OrderItem.WasteReasonMaxLength);
+
+        modelBuilder.Entity<GameSession>(entity =>
+        {
+            entity.HasIndex(x => new { x.CustomerId, x.TenantId });
+            entity.HasIndex(x => x.RestaurantOrderId);
+            entity.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<RestaurantOrder>().WithMany().HasForeignKey(x => x.RestaurantOrderId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Reservation>(entity =>
+        {
+            entity.Ignore(x => x.ItemsTotal);
+            entity.Ignore(x => x.IsActive);
+            entity.Property(x => x.Notes).HasMaxLength(Reservation.NotesMaxLength);
+            entity.Property(x => x.KitchenIssue).HasMaxLength(300);
+            entity.Property(x => x.PaidAmount).HasPrecision(10, 2);
+            entity.Property(x => x.RefundedAmount).HasPrecision(10, 2);
+            entity.Property(x => x.PaymentProvider).HasMaxLength(30).IsRequired();
+            entity.Property(x => x.PaymentReference).HasMaxLength(200).IsRequired();
+            entity.HasIndex(x => new { x.TenantId, x.StartsAt });
+            entity.HasIndex(x => new { x.TableId, x.StartsAt });
+            entity.HasIndex(x => x.CustomerId);
+            entity.HasIndex(x => x.RestaurantOrderId);
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Table>().WithMany().HasForeignKey(x => x.TableId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(x => x.Items).WithOne().HasForeignKey(x => x.ReservationId).OnDelete(DeleteBehavior.Cascade);
+            entity.Navigation(x => x.Items).UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+
+        modelBuilder.Entity<ReservationItem>(entity =>
+        {
+            entity.ToTable("ReservationItems");
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.MenuItemName).HasMaxLength(120).IsRequired();
+            entity.Property(x => x.UnitPrice).HasPrecision(10, 2);
+            entity.Property(x => x.Notes).HasMaxLength(200);
+        });
+
         modelBuilder.Entity<RestaurantOrder>(entity =>
         {
+            entity.Property(x => x.PrepaidAmount)
+                .HasPrecision(10, 2);
+
+            entity.HasIndex(x => x.ReservationId);
+
+            // Status = 1 — Open: bir masada eyni anda yalnız bir açıq hesab ola bilər.
+            entity.HasIndex(x => x.TableId, "IX_RestaurantOrders_OneOpenPerTable")
+                .IsUnique()
+                .HasFilter("\"Status\" = 1");
+
             entity.Property(x => x.Notes)
                 .HasMaxLength(1000);
 
@@ -270,6 +364,8 @@ public class RestaurantDbContext
             {
                 entity.Property(x => x.QrToken).HasMaxLength(64).IsRequired();
                 entity.HasIndex(x => x.QrToken).IsUnique();
+                // Bir restoranda iki aktiv masanın nömrəsi eyni ola bilməz; silinən masanın nömrəsi yenidən istifadə olunur.
+                entity.HasIndex(x => new { x.TenantId, x.Number }).IsUnique().HasFilter("\"IsActive\"");
             });
 
             entity.HasOne<ApplicationUser>()

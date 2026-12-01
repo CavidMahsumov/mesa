@@ -111,6 +111,25 @@ namespace Restaurant.Api.Controllers
             }
         }
 
+        [HttpDelete("{categoryId:guid}")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> Delete(Guid categoryId, CancellationToken cancellationToken)
+        {
+            if (!TryGetTenantId(out var tenantId))
+                return Forbid();
+
+            try
+            {
+                return await _commandService.DeleteAsync(tenantId, categoryId, cancellationToken)
+                    ? NoContent()
+                    : NotFound(new { message = "Kateqoriya tapılmadı." });
+            }
+            catch (InvalidOperationException exception)
+            {
+                return Conflict(new { message = exception.Message });
+            }
+        }
+
         [HttpPut("{categoryId:guid}/active")]
         [Authorize(Roles = "Admin")]
         public async Task<IActionResult> SetActive(

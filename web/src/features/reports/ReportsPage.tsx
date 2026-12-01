@@ -127,7 +127,8 @@ function ReportBody({ report, showTable, onToggleTable }: { report: RevenueRepor
   const previousLabel = rangeLabel(addDays(report.from, -days), addDays(report.from, -1))
   const foodRevenue = summary.revenue - summary.serviceChargeTotal
   // Ödəniş üsulu qeyd olunmazdan əvvəl bağlanmış hesablar nə nağda, nə karta düşür.
-  const unrecordedPayment = Math.max(0, Math.round((summary.revenue - summary.cashTotal - summary.cardTotal) * 100) / 100)
+  const prepaidTotal = summary.prepaidTotal ?? 0
+  const unrecordedPayment = Math.max(0, Math.round((summary.revenue - summary.cashTotal - summary.cardTotal - prepaidTotal) * 100) / 100)
 
   // 3 aydan uzun dövrdə günlük sütunlar çox nazik olur — həftələrə yığırıq.
   const dailyColumns = useMemo<Column[]>(() => {
@@ -236,14 +237,16 @@ function ReportBody({ report, showTable, onToggleTable }: { report: RevenueRepor
 
           <div className="rpt-split rpt-payments">
             <h3>Necə ödənildi</h3>
-            <div className="rpt-split-bar" role="img" aria-label={`Nağd ${money(summary.cashTotal)}, kart ${money(summary.cardTotal)}, qeyd olunmayıb ${money(unrecordedPayment)}`}>
+            <div className="rpt-split-bar" role="img" aria-label={`Nağd ${money(summary.cashTotal)}, kart ${money(summary.cardTotal)}, rezervdə ${money(prepaidTotal)}, qeyd olunmayıb ${money(unrecordedPayment)}`}>
               {summary.cashTotal > 0 && <i className="food" style={{ flexGrow: summary.cashTotal }} />}
               {summary.cardTotal > 0 && <i className="service" style={{ flexGrow: summary.cardTotal }} />}
+              {prepaidTotal > 0 && <i className="prepaid" style={{ flexGrow: prepaidTotal }} />}
               {unrecordedPayment > 0 && <i className="unrecorded" style={{ flexGrow: unrecordedPayment }} />}
             </div>
             <ul className="rpt-legend">
               <li><span className="swatch food" aria-hidden="true" />Nağd <b>{money(summary.cashTotal)}</b><em>{percentOf(summary.cashTotal, summary.revenue).toFixed(1)}%</em></li>
               <li><span className="swatch service" aria-hidden="true" />Kart <b>{money(summary.cardTotal)}</b><em>{percentOf(summary.cardTotal, summary.revenue).toFixed(1)}%</em></li>
+              {prepaidTotal > 0 && <li><span className="swatch prepaid" aria-hidden="true" />Rezervdə qabaqcadan <b>{money(prepaidTotal)}</b><em>{percentOf(prepaidTotal, summary.revenue).toFixed(1)}%</em></li>}
               {unrecordedPayment > 0 && <li><span className="swatch unrecorded" aria-hidden="true" />Qeyd olunmayıb <b>{money(unrecordedPayment)}</b><em>{percentOf(unrecordedPayment, summary.revenue).toFixed(1)}%</em></li>}
             </ul>
           </div>

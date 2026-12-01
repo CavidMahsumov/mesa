@@ -1,4 +1,5 @@
 ﻿using Restaurant.Application.Features.Orders.Dtos;
+using Restaurant.Domain.Entities;
 using Restaurant.Domain.Enums;
 using System;
 using System.Collections.Generic;
@@ -38,6 +39,30 @@ namespace Restaurant.Application.Features.Orders.Commands
             Guid tenantId,
             Guid orderItemId,
             Guid cancelledByUserId,
+            CancellationToken cancellationToken = default);
+
+        // Hazır yeməyi səbəblə hesabdan çıxarır; ərzağı itki kimi yazır.
+        Task<bool> WriteOffItemAsync(
+            Guid tenantId,
+            Guid orderItemId,
+            Guid adminId,
+            string reason,
+            CancellationToken cancellationToken = default);
+
+        // waiterId verilibsə, yalnız öz hesabındakı yemək; tapılmasa false.
+        Task<bool> SetItemServedAsync(
+            Guid tenantId,
+            Guid orderItemId,
+            Guid? waiterId,
+            bool served,
+            CancellationToken cancellationToken = default);
+
+        // requiredStation verilibsə və sətir başqa məntəqənindirsə UnauthorizedAccessException atılır.
+        Task<bool> MoveItemToStationAsync(
+            Guid tenantId,
+            Guid orderItemId,
+            Guid? stationId,
+            OrderStationFilter? requiredStation,
             CancellationToken cancellationToken = default);
 
         Task<bool> CompleteAsync(
@@ -85,6 +110,24 @@ namespace Restaurant.Application.Features.Orders.Commands
             Guid tableId,
             Guid toWaiterId,
             Guid? currentWaiterId,
+            CancellationToken cancellationToken = default);
+
+        Task<CreateRestaurantOrderResult> CreateForCustomerAsync(
+            Guid tenantId,
+            Guid customerId,
+            CreateRestaurantOrderRequest request,
+            CancellationToken cancellationToken = default);
+
+        // Rezervdə əvvəlcədən seçilən yeməkləri mətbəxə göndərir. Masada başqa açıq hesab varsa InvalidOperationException atılır.
+        Task<CreateRestaurantOrderResult> CreateForReservationAsync(
+            Reservation reservation,
+            CancellationToken cancellationToken = default);
+
+        // Müştərinin bu masadakı açıq hesabda sifariş etdiyi yeməklər.
+        Task<IReadOnlyList<CustomerOrderLineDto>> GetCustomerItemsAsync(
+            Guid tenantId,
+            Guid tableId,
+            Guid customerId,
             CancellationToken cancellationToken = default);
     }
 }

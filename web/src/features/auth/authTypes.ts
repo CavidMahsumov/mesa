@@ -19,6 +19,8 @@ export type LoginResponse = {
 export type CurrentUser = {
   userId: string
   tenantId: string
+  // Köhnə backend göndərməyə bilər.
+  restaurantName?: string | null
   fullName: string | null
   email: string | null
   roles: string[]
@@ -41,6 +43,8 @@ export type RestaurantTable = {
   openOrderTotal?: number | null
   openedAt?: string | null
   cookingItemCount?: number
+  // Müştərinin özü QR ilə sifariş etdiyi yeməklər.
+  customerItemCount?: number
   // Masadakı QR kodun açarı; köhnə backend göndərməyə bilər.
   qrToken?: string | null
 }
@@ -65,6 +69,8 @@ export type MenuItem = {
   price: number
   imageUrl: string | null
   isAvailable: boolean
+  // Balla alınan yemək: neçə bal; null — yalnız pulla.
+  rewardPoints?: number | null
   // null — kateqoriyanın hazırlanma yeri götürülür.
   stationId?: string | null
 }

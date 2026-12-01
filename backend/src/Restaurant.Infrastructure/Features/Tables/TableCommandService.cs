@@ -2,6 +2,7 @@
 using Restaurant.Application.Features.Tables.Commands;
 using Restaurant.Application.Features.Tables.Dtos;
 using Restaurant.Domain.Entities;
+using Restaurant.Domain.Enums;
 using Restaurant.Infrastructure.Persistence;
 using System;
 using System.Collections.Generic;
@@ -24,6 +25,7 @@ namespace Restaurant.Infrastructure.Features.Tables
         {
             var numberAlreadyExists=await _dbContext.Tables
                 .AnyAsync(table=>table.TenantId==tenantId
+                          && table.IsActive
                           && table.Number==tableRequest.Number,cancellationToken);
 
             if (numberAlreadyExists)
@@ -38,6 +40,25 @@ namespace Restaurant.Infrastructure.Features.Tables
             return new TableDto(table.Id, table.Number, table.Capacity, table.PositionX, table.PositionY, table.IsActive,QrToken:table.QrToken);
 
         }
+        public async Task<bool> DeleteAsync(Guid tenantId, Guid tableId, CancellationToken cancellationToken = default)
+        {
+            var table = await _dbContext.Tables
+                .SingleOrDefaultAsync(candidate => candidate.Id == tableId && candidate.TenantId == tenantId && candidate.IsActive, cancellationToken);
+            if (table is null) return false;
+
+            if (await _dbContext.RestaurantOrders.AnyAsync(
+                    order => order.TableId == tableId && order.Status == OrderStatus.Open, cancellationToken))
+                throw new InvalidOperationException("Bu masada açıq hesab var. Əvvəlcə hesabı bağla.");
+            if (await _dbContext.Reservations.AnyAsync(
+                    reservation => reservation.TableId == tableId
+                        && (reservation.Status == ReservationStatus.Confirmed || reservation.Status == ReservationStatus.Seated), cancellationToken))
+                throw new InvalidOperationException("Bu masada aktiv rezerv var. Əvvəlcə rezervi ləğv et.");
+
+            table.Deactivate();
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
         public async Task<string?> RegenerateQrTokenAsync(Guid tenantId, Guid tableId, CancellationToken cancellationToken = default)
         {
             var table = await _dbContext.Tables
@@ -56,7 +77,7 @@ namespace Restaurant.Infrastructure.Features.Tables
             CancellationToken cancellationToken = default)
         {
             var table = await _dbContext.Tables
-                .SingleOrDefaultAsync(candidate => candidate.Id == tableId && candidate.TenantId == tenantId,
+                .SingleOrDefaultAsync(candidate => candidate.Id == tableId && candidate.TenantId == tenantId && candidate.IsActive,
                     cancellationToken);
 
             if (table is null)
@@ -64,6 +85,7 @@ namespace Restaurant.Infrastructure.Features.Tables
 
             var numberAlreadyExists = await _dbContext.Tables
                 .AnyAsync(candidate => candidate.TenantId == tenantId
+                    && candidate.IsActive
                     && candidate.Id != tableId
                     && candidate.Number == tableRequest.Number,
                     cancellationToken);

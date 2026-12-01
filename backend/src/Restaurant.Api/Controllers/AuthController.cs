@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Restaurant.Application.Features.Auth;
 using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
@@ -12,6 +13,7 @@ namespace Restaurant.Api.Controllers;
 public sealed class AuthController(IAuthService authService, RestaurantDbContext db) : ControllerBase
 {
     [HttpPost("login")]
+    [EnableRateLimiting("login")]
     [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<LoginResponse>> Login(LoginRequest request)
@@ -75,10 +77,15 @@ public sealed class AuthController(IAuthService authService, RestaurantDbContext
                 (stationId, stationName, stationIcon) = (station.Id, station.Name, station.Icon);
         }
 
+        var restaurantName = Guid.TryParse(tenantId, out var ownTenantId)
+            ? await db.Tenants.Where(x => x.Id == ownTenantId).Select(x => x.RestaurantName).SingleOrDefaultAsync(cancellationToken)
+            : null;
+
         return Ok(new
         {
             userId,
             tenantId,
+            restaurantName,
             fullName = User.Identity?.Name,
             email = User.FindFirst(ClaimTypes.Email)?.Value,
             roles,

@@ -130,6 +130,61 @@ namespace Restaurant.Api.Controllers
             return updated ? NoContent() : NotFound();
         }
 
+        // Bütün yeməklərin bal qiyməti bir pəncərədən: yalnız dəyişənlər göndərilir.
+        [HttpPut("rewards")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> SetRewards(SetRewardsRequest request, CancellationToken cancellationToken)
+        {
+            if (!TryGetTenantId(out var tenantId))
+                return Forbid();
+            if (request.Items is null || request.Items.Count is 0 or > 500
+                || request.Items.Select(item => item.MenuItemId).Distinct().Count() != request.Items.Count)
+                return BadRequest(new { message = "Dəyişiklik siyahısı düzgün deyil." });
+
+            try
+            {
+                await _commandService.SetRewardPointsAsync(
+                    tenantId,
+                    request.Items.ToDictionary(item => item.MenuItemId, item => item.Points),
+                    cancellationToken);
+                return NoContent();
+            }
+            catch (ArgumentOutOfRangeException exception)
+            {
+                return BadRequest(new { message = exception.Message.Replace($" (Parameter '{exception.ParamName}')", string.Empty) });
+            }
+            catch (InvalidOperationException exception)
+            {
+                return Conflict(new { message = exception.Message });
+            }
+        }
+
+        [HttpPut("{menuItemId:guid}/reward")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> SetReward(
+            Guid menuItemId,
+            SetRewardRequest request,
+            CancellationToken cancellationToken)
+        {
+            if (!TryGetTenantId(out var tenantId))
+                return Forbid();
+
+            try
+            {
+                var updated = await _commandService.SetRewardPointsAsync(
+                    tenantId,
+                    menuItemId,
+                    request.Points,
+                    cancellationToken);
+
+                return updated ? NoContent() : NotFound();
+            }
+            catch (ArgumentOutOfRangeException exception)
+            {
+                return BadRequest(new { message = exception.Message.Replace($" (Parameter '{exception.ParamName}')", string.Empty) });
+            }
+        }
+
         [HttpDelete("{menuItemId:guid}")]
         [Authorize(Roles = "Admin")]
         public async Task<IActionResult> Deactivate(
@@ -153,4 +208,11 @@ namespace Restaurant.Api.Controllers
             return Guid.TryParse(tenantClaim, out tenantId);
         }
     }
+
+    public sealed record SetRewardRequest(int? Points);
+
+    public sealed record SetRewardsRequest(IReadOnlyList<MenuItemRewardRequest>? Items);
+
+    // Points = null — yemək balla alınmır.
+    public sealed record MenuItemRewardRequest(Guid MenuItemId, int? Points);
 }

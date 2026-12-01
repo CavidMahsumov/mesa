@@ -48,7 +48,8 @@ namespace Restaurant.Infrastructure.Features.Tables
                    null,
                    null,
                    0,
-                   table.QrToken
+                   table.QrToken,
+                   0
                     )).ToListAsync(cancellationToken);
 
             var openOrders = await _dbContext.RestaurantOrders
@@ -66,6 +67,8 @@ namespace Restaurant.Infrastructure.Features.Tables
                     Total = group.Sum(order => order.CalculateTotals().Total),
                     Cooking = group.SelectMany(order => order.Items)
                         .Count(item => !item.CancelledAt.HasValue && item.KitchenStatus != KitchenStatus.Ready),
+                    FromCustomers = group.SelectMany(order => order.Items)
+                        .Count(item => !item.CancelledAt.HasValue && item.OrderedByCustomerId.HasValue),
                 });
 
             var waiterIds = occupancyByTable.Values.Select(occupancy => occupancy.WaiterId).Distinct().ToArray();
@@ -83,6 +86,7 @@ namespace Restaurant.Infrastructure.Features.Tables
                         OpenOrderTotal = occupancy.Total,
                         OpenedAt = occupancy.OpenedAt,
                         CookingItemCount = occupancy.Cooking,
+                        CustomerItemCount = occupancy.FromCustomers,
                     }
                     : table)
                 .ToList();

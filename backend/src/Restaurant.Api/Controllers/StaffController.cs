@@ -169,6 +169,22 @@ public sealed class StaffController : ControllerBase
         return Ok(await GetStaffAsync(tenantId, user.Id, ct));
     }
 
+    // Ofisiant növbəni açmağı/bağlamağı unudubsa, admin düzəldir.
+    [HttpPut("{userId:guid}/shift")]
+    public async Task<IActionResult> SetShift(Guid userId, [FromBody] SetShiftRequest request, CancellationToken ct)
+    {
+        if (!TryGetTenantId(out var tenantId)) return Forbid();
+        var user = await FindUserAsync(tenantId, userId, ct);
+        if (user is null || !await _users.IsInRoleAsync(user, WaiterRole)) return NotFound(new { message = "Ofisiant tapılmadı." });
+        if (!request.OnShift && await ShiftController.HasOpenOrdersAsync(_db, tenantId, userId, ct))
+            return Conflict(new { message = "Ofisiantın açıq masası var. Əvvəlcə masanı başqasına ötür." });
+
+        user.IsOnShift = request.OnShift;
+        var updated = await _users.UpdateAsync(user);
+        if (!updated.Succeeded) return BadRequest(new { message = JoinErrors(updated) });
+        return Ok(await GetStaffAsync(tenantId, user.Id, ct));
+    }
+
     [HttpPut("{userId:guid}/password")]
     public async Task<IActionResult> SetPassword(Guid userId, [FromBody] SetStaffPasswordRequest request, CancellationToken ct)
     {
@@ -216,7 +232,7 @@ public sealed class StaffController : ControllerBase
     {
         var users = await _db.Users.AsNoTracking()
             .Where(x => x.TenantId == tenantId && (!onlyUserId.HasValue || x.Id == onlyUserId.Value))
-            .Select(x => new { x.Id, x.FullName, x.Email, x.StationId, x.IsActive })
+            .Select(x => new { x.Id, x.FullName, x.Email, x.StationId, x.IsActive, x.IsOnShift })
             .ToListAsync(ct);
         var userIds = users.Select(x => x.Id).ToArray();
 
@@ -258,7 +274,8 @@ public sealed class StaffController : ControllerBase
                 stationId,
                 stationName,
                 user.IsActive,
-                openOrders.GetValueOrDefault(user.Id));
+                openOrders.GetValueOrDefault(user.Id),
+                user.IsOnShift);
         }).ToArray();
     }
 
@@ -290,7 +307,9 @@ public sealed record StaffDto(
     Guid? StationId,
     string? StationName,
     bool IsActive,
-    int OpenOrderCount);
+    int OpenOrderCount,
+    // Yalnız ofisiant üçün mənalıdır.
+    bool IsOnShift);
 
 public sealed record CreateStaffRequest(string FullName, string Email, string Password, string Role, Guid? StationId = null);
 

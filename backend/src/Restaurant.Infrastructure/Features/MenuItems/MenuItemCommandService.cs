@@ -116,6 +116,39 @@ namespace Restaurant.Infrastructure.Features.MenuItems
             return true;
         }
 
+        public async Task<bool> SetRewardPointsAsync(
+            Guid tenantId,
+            Guid menuItemId,
+            int? points,
+            CancellationToken cancellationToken = default)
+        {
+            var item = await FindActiveItemAsync(tenantId, menuItemId, cancellationToken);
+            if (item is null)
+                return false;
+
+            item.SetRewardPoints(points);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            return true;
+        }
+
+        public async Task SetRewardPointsAsync(
+            Guid tenantId,
+            IReadOnlyDictionary<Guid, int?> pointsByMenuItemId,
+            CancellationToken cancellationToken = default)
+        {
+            var ids = pointsByMenuItemId.Keys.ToArray();
+            var items = await _dbContext.MenuItems
+                .Where(item => item.TenantId == tenantId && item.IsActive && ids.Contains(item.Id))
+                .ToListAsync(cancellationToken);
+            if (items.Count != ids.Length)
+                throw new InvalidOperationException("Yeməklərdən biri artıq menyuda yoxdur. Siyahını yenilə.");
+
+            foreach (var item in items)
+                item.SetRewardPoints(pointsByMenuItemId[item.Id]);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+
         public async Task<bool> DeactivateAsync(
             Guid tenantId,
             Guid menuItemId,
@@ -157,7 +190,8 @@ namespace Restaurant.Infrastructure.Features.MenuItems
                 item.Price,
                 item.ImageUrl,
                 item.IsAvailable,
-                item.StationId);
+                item.StationId,
+                item.RewardPoints);
         }
 
     }

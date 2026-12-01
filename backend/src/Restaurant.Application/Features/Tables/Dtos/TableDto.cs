@@ -12,4 +12,6 @@ public sealed record TableDto(
     decimal? OpenOrderTotal = null,
     DateTimeOffset? OpenedAt = null,
     int CookingItemCount = 0,
-    string? QrToken=null);
+    string? QrToken=null,
+    // Açıq hesabda müştərinin özü QR ilə sifariş etdiyi yeməklərin sayı.
+    int CustomerItemCount = 0);

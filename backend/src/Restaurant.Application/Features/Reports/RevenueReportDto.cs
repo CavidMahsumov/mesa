@@ -30,7 +30,8 @@ namespace Restaurant.Application.Features.Reports
         int ItemsSold,                 // satılan porsiya sayı
         int CancelledOrderCount,       // ləğv olunmuş sifariş sayı
         decimal CashTotal,             // nağd ödənilən
-        decimal CardTotal);            // kartla ödənilən
+        decimal CardTotal,             // kartla ödənilən
+        decimal PrepaidTotal);         // rezervdə qabaqcadan ödənilib, hesabdan çıxılan
 
     public sealed record RevenueByDayDto(DateOnly Date,decimal Revenue,int OrderCount);
     public sealed record RevenueByHourDto(int Hour,decimal Revenue,int OrderCount);

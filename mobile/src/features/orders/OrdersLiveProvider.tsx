@@ -7,10 +7,9 @@ import { HubConnectionBuilder, LogLevel, type HubConnection } from '@microsoft/s
 import { API_BASE_URL, latestToken } from '@/lib/api';
 import { clearSession, isSessionUsable, readSession } from '@/features/auth/authStorage';
 import {
-  ablative, getMyOrders, getServiceChargePercent, getWaiters, KitchenStatus, setOrderServiceCharge, stationOf, transferTable as transferTableRequest, upperAz,
-  type OrderItemReadyNotification, type Station, type TableTransferredNotification, type WaiterOption, type WaiterOrder,
+  ablative, getMyOrders, getServiceChargePercent, getWaiters, KitchenStatus, setItemServed, setOrderServiceCharge, stationOf, transferTable as transferTableRequest, upperAz,
+  type CustomerOrderPlacedNotification, type OrderItemReadyNotification, type ReservationDueNotification, type Station, type TableTransferredNotification, type WaiterOption, type WaiterOrder,
 } from './ordersApi';
-import { readServedIds, saveServedIds } from './servedStorage';
 
 type ReadyToast = { key: number; tableNumber: number; text: string; extra: number; station: Station };
 
@@ -36,7 +35,6 @@ const OrdersLiveContext = createContext<OrdersLiveValue | null>(null);
 
 const POLL_WHEN_OFFLINE_MS = 20000;
 const NO_ORDERS: WaiterOrder[] = [];
-const NO_IDS: ReadonlySet<string> = new Set();
 
 export function OrdersLiveProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -45,7 +43,8 @@ export function OrdersLiveProvider({ children }: { children: ReactNode }) {
   const [ordersState, setOrdersState] = useState<{ token: string; orders: WaiterOrder[] } | null>(null);
   const [errorState, setErrorState] = useState<{ token: string; message: string } | null>(null);
   const [liveToken, setLiveToken] = useState<string | null>(null);
-  const [servedState, setServedState] = useState<{ userId: string; ids: ReadonlySet<string> } | null>(null);
+  // Toxunuş dərhal görünsün deyə server cavab verənə qədər saxlanılan qeydlər.
+  const [pendingServed, setPendingServed] = useState<Record<string, boolean>>({});
   const [toast, setToast] = useState<ReadyToast | null>(null);
   const [serviceChargeState, setServiceChargeState] = useState<{ token: string; percent: number } | null>(null);
   const token = session?.token ?? null;
@@ -136,15 +135,6 @@ export function OrdersLiveProvider({ children }: { children: ReactNode }) {
   }, [token, refresh]);
 
   useEffect(() => {
-    if (!userId) return;
-    let active = true;
-    readServedIds(userId)
-      .then((ids) => { if (active) setServedState({ userId, ids: new Set(ids) }); })
-      .catch(() => undefined);
-    return () => { active = false; };
-  }, [userId]);
-
-  useEffect(() => {
     if (!token) return;
     let disposed = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -166,6 +156,25 @@ export function OrdersLiveProvider({ children }: { children: ReactNode }) {
         extra: current ? current.extra + 1 : 0,
       }));
       void refresh();
+    });
+    connection.on('CustomerOrderPlaced', (notification: CustomerOrderPlacedNotification) => {
+      void refresh();
+      Vibration.vibrate([0, 180, 90, 180]);
+      Alert.alert(
+        `Masa ${notification.tableNumber}: müştəri sifariş verdi`,
+        notification.addedToExisting
+          ? `Müştəri QR ilə ${notification.itemCount} porsiya əlavə etdi. Sifariş artıq mətbəxdədir.`
+          : `Masa sənə verildi. Müştəri QR ilə ${notification.itemCount} porsiya sifariş etdi, sifariş artıq mətbəxdədir.`,
+      );
+    });
+    connection.on('ReservationDue', (notification: ReservationDueNotification) => {
+      void refresh();
+      Vibration.vibrate([0, 180, 90, 180]);
+      const time = new Date(notification.startsAt).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' });
+      Alert.alert(
+        `Masa ${notification.tableNumber}: rezerv ${time}`,
+        `${notification.customerName} gələcək. ${notification.itemCount} porsiya artıq mətbəxdədir, masa sənə verildi. Müştəri gələndə Masalar ekranında «Gəldi» düyməsinə toxun.`,
+      );
     });
     connection.on('TableTransferred', (notification: TableTransferredNotification) => {
       void refresh();
@@ -226,21 +235,25 @@ export function OrdersLiveProvider({ children }: { children: ReactNode }) {
   const error = token && errorState?.token === token ? errorState.message : '';
   const loading = !(token && ordersState?.token === token) && !error;
 
-  // Bağlanmış sifarişlərin qeydləri nəzərə alınmır və növbəti yadda saxlamada silinir.
-  const servedIds = useMemo<ReadonlySet<string>>(() => {
-    if (!servedState || servedState.userId !== userId) return NO_IDS;
-    const openItemIds = new Set(orders.flatMap((order) => order.items.map((item) => item.id)));
-    return new Set([...servedState.ids].filter((id) => openItemIds.has(id)));
-  }, [servedState, userId, orders]);
+  const servedIds = useMemo<ReadonlySet<string>>(() => new Set(
+    orders.flatMap((order) => order.items)
+      .filter((item) => pendingServed[item.id] ?? Boolean(item.servedAt))
+      .map((item) => item.id),
+  ), [orders, pendingServed]);
 
   const toggleServed = useCallback((orderItemId: string) => {
-    if (!userId) return;
-    const next = new Set(servedIds);
-    if (next.has(orderItemId)) next.delete(orderItemId);
-    else next.add(orderItemId);
-    setServedState({ userId, ids: next });
-    void saveServedIds(userId, [...next]).catch(() => undefined);
-  }, [servedIds, userId]);
+    if (!token) return;
+    const served = !servedIds.has(orderItemId);
+    setPendingServed((current) => ({ ...current, [orderItemId]: served }));
+    setItemServed(token, orderItemId, served)
+      .catch((reason) => Alert.alert('Qeyd saxlanmadı', reason instanceof Error ? reason.message : 'Yenidən cəhd et.'))
+      .then(() => refresh())
+      .finally(() => setPendingServed((current) => {
+        const next = { ...current };
+        delete next[orderItemId];
+        return next;
+      }));
+  }, [servedIds, token, refresh]);
 
   const pickupCount = useMemo(() => orders.reduce((sum, order) => sum + order.items.filter((item) =>
     item.kitchenStatus === KitchenStatus.Ready && !servedIds.has(item.id)).length, 0), [orders, servedIds]);

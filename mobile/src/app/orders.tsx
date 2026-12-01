@@ -407,7 +407,13 @@ function BillSummary({ order, restaurantServicePercent, onSetServiceCharge }: {
           <Text style={styles.billValue}>{order.serviceChargeApplied ? `+${money(order.serviceChargeAmount)}` : 'əlavə et'}</Text>
         </Pressable>
       ) : null}
-      <View style={[styles.billRow, styles.billTotalRow]}><Text style={styles.billTotalLabel}>CƏMİ</Text><Text style={styles.billTotalValue}>{money(order.totalAmount)}</Text></View>
+      {(order.prepaidAmount ?? 0) > 0 ? (
+        <View style={styles.billRow}>
+          <Text style={styles.billLabel}>◷ Rezervdə ödənilib</Text>
+          <Text style={[styles.billValue, styles.billDiscount]}>−{money(Math.min(order.prepaidAmount ?? 0, order.totalAmount))}</Text>
+        </View>
+      ) : null}
+      <View style={[styles.billRow, styles.billTotalRow]}><Text style={styles.billTotalLabel}>{(order.prepaidAmount ?? 0) > 0 ? 'ÖDƏNİLƏCƏK' : 'CƏMİ'}</Text><Text style={styles.billTotalValue}>{money(Math.max(0, order.totalAmount - (order.prepaidAmount ?? 0)))}</Text></View>
     </View>
   );
 }
@@ -438,6 +444,8 @@ function LineRow({ item, addedAt, state, onToggleServed }: { item: OrderLine; ad
           <Text style={[styles.stationTag, state === 'pickup' && styles.stationTagHot, state === 'served' && styles.stationTagDone]}>
             {station.icon} {upperAz(state === 'pickup' ? `${ablative(station.name)} götür` : station.name)}
           </Text>
+          {(item.redeemedPoints ?? 0) > 0 ? <Text style={styles.giftTag}>★ HƏDİYYƏ</Text> : null}
+          {item.orderedByCustomer ? <Text style={styles.customerTag}>📱 MÜŞTƏRİ SİFARİŞİ</Text> : null}
           {addedAt ? <Text style={styles.addedTag}>+ SONRADAN ƏLAVƏ · {new Date(addedAt).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' })}</Text> : null}
         </View>
       </View>
@@ -567,6 +575,8 @@ const styles = StyleSheet.create({
   stationTag: { paddingHorizontal: 6, paddingVertical: 2, backgroundColor: '#f1f2ec', color: '#7d8577', fontSize: 10, fontWeight: '700', letterSpacing: 0.6 },
   stationTagHot: { paddingVertical: 3, backgroundColor: colors.coral, color: '#fff', fontSize: 11 },
   stationTagDone: { color: '#a5aa9f' },
+  giftTag: { alignSelf: 'flex-start', paddingHorizontal: 6, paddingVertical: 2, backgroundColor: '#fcf4e6', color: '#7a5a24', fontSize: 10, fontWeight: '700', letterSpacing: 0.6 },
+  customerTag: { alignSelf: 'flex-start', paddingHorizontal: 6, paddingVertical: 2, backgroundColor: '#f8ebe6', color: '#9a4329', fontSize: 10, fontWeight: '700', letterSpacing: 0.6 },
   addedTag: { alignSelf: 'flex-start', paddingHorizontal: 6, paddingVertical: 2, backgroundColor: '#edf0e5', color: '#5f7149', fontSize: 10, fontWeight: '700', letterSpacing: 0.6 },
   cardActions: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#ecece6' },
   addMoreButton: { flex: 1, minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 },

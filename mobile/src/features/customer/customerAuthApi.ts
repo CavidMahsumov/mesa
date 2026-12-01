@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '@/lib/api';
+import { clearCurrentTable } from './currentTable';
 import { clearCustomerSession, readCustomerSession, type CustomerSession } from './customerSession';
 
 export type CustomerRegisterRequest = { firstName: string; lastName: string; phoneNumber: string; password: string };
@@ -43,6 +44,7 @@ export const enterAsGuest = (request: CustomerGuestRequest) => post('/api/custom
 export async function logoutCustomer() {
   const session = await readCustomerSession();
   await clearCustomerSession();
+  await clearCurrentTable();
   if (!session?.refreshToken) return;
   await fetch(API_BASE_URL + '/api/customer-auth/logout', {
     method: 'POST',

@@ -74,6 +74,9 @@ namespace Restaurant.Domain.Entities
             PositionX = positionX;
             PositionY = positionY;
         }
+        // Silinən masa köhnə hesablarda qalır, amma planda, QR-da və rezervdə görünmür.
+        public void Deactivate() => IsActive = false;
+
         public void RegenerateQrToken() => QrToken = NewQrToken();
 
         private static string NewQrToken() =>

@@ -20,6 +20,12 @@ namespace Restaurant.Application.Features.MenuCategories.Commands
             UpdateMenuCategoryRequest request,
             CancellationToken cancellationToken = default);
 
+        // İçində yemək olan kateqoriya silinmir (InvalidOperationException). Kateqoriya tapılmasa false.
+        Task<bool> DeleteAsync(
+            Guid tenantId,
+            Guid categoryId,
+            CancellationToken cancellationToken = default);
+
         Task<bool> SetActiveAsync(
             Guid tenantId,
             Guid categoryId,

@@ -15,12 +15,16 @@ namespace Restaurant.Application.Features.Orders.Commands
     public sealed record CreateOrderItemRequest(
         Guid MenuItemId,
         int Quantity,
-        string? Notes);
+        string? Notes,
+        // Yemək balla alınır (yalnız qeydiyyatlı müştərinin öz sifarişində).
+        bool Redeem = false);
 
     // Masada bu ofisiantın açıq hesabı varsa, yeməklər ona əlavə olunur və AddedToExisting = true olur.
     public sealed record CreateRestaurantOrderResult(
-        Guid OrderId,
-        bool AddedToExisting);
+          Guid OrderId,
+          bool AddedToExisting,
+          Guid WaiterId = default,
+          int TableNumber = 0);
 
 
 }

@@ -40,9 +40,31 @@ namespace Restaurant.Infrastructure.Features.MenuItems
                     item.Price,
                     item.ImageUrl,
                     item.IsAvailable,
-                    item.StationId
+                    item.StationId,
+                    item.RewardPoints
                 )
             ).ToListAsync(cancellationToken);
+        }
+
+        public async Task<IReadOnlyList<MenuItemDto>> GetOrderableAsync(
+            Guid tenantId,
+            CancellationToken cancellationToken = default)
+        {
+            var items = (await GetAllAsync(tenantId, cancellationToken)).Where(item => item.IsAvailable).ToList();
+
+            var stockControlEnabled = await _dbContext.Tenants
+                .Where(tenant => tenant.Id == tenantId)
+                .Select(tenant => tenant.StockControlEnabled)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (!stockControlEnabled) return items;
+
+            var withRecipe = (await _dbContext.RecipeItems
+                .Where(recipe => recipe.TenantId == tenantId)
+                .Select(recipe => recipe.MenuItemId)
+                .Distinct()
+                .ToListAsync(cancellationToken))
+                .ToHashSet();
+            return items.Where(item => withRecipe.Contains(item.Id)).ToList();
         }
 
         public async Task<MenuItemDto?> GetByIdAsync(
@@ -67,7 +89,8 @@ namespace Restaurant.Infrastructure.Features.MenuItems
                     item.Price,
                     item.ImageUrl,
                     item.IsAvailable,
-                    item.StationId
+                    item.StationId,
+                    item.RewardPoints
                 )
             ).FirstOrDefaultAsync(cancellationToken);
         }

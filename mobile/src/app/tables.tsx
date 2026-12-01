@@ -5,6 +5,7 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -14,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { apiRequest, logout as endSession } from '@/lib/api';
 import { clearSession, isSessionUsable, readSession, type MobileSession } from '@/features/auth/authStorage';
 import { useOrdersLive } from '@/features/orders/OrdersLiveProvider';
+import { getReservations, getShift, seatReservation, setShift, type TableReservation } from '@/features/orders/ordersApi';
 
 type RestaurantTable = {
   id: string;
@@ -25,6 +27,12 @@ type RestaurantTable = {
   currentWaiterName: string | null;
 };
 
+// Ofisiant üçün vacib olan: gözlənilən (1) və masada olan (2) rezervlər.
+const CONFIRMED = 1;
+const SEATED = 2;
+const HOUR = 3600000;
+const clock = (value: string) => new Date(value).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' });
+
 const colors = { forest: '#1d2a24', paper: '#f5f5f1', white: '#fbfbf8', lime: '#d9e2bf', muted: '#858b80', line: '#e3e5dc', coral: '#db6c49' };
 
 export default function TablesScreen() {
@@ -34,7 +42,12 @@ export default function TablesScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const { orders, pickupCount } = useOrdersLive();
+  const [reservations, setReservations] = useState<TableReservation[]>([]);
+  const [seatingId, setSeatingId] = useState<string | null>(null);
+  // null — hələ bilinmir (köhnə backend və ya şəbəkə yoxdur).
+  const [onShift, setOnShift] = useState<boolean | null>(null);
+  const [shiftBusy, setShiftBusy] = useState(false);
+  const { orders, pickupCount, refresh } = useOrdersLive();
 
   const loadTables = useCallback(async () => {
     setError('');
@@ -53,6 +66,10 @@ export default function TablesScreen() {
       setSession(currentSession);
       const result = await apiRequest<RestaurantTable[]>('/api/tables', currentSession.accessToken);
       setTables(result.filter((table) => table.isActive));
+      setOnShift(await getShift(currentSession.accessToken).catch(() => null));
+      // Rezerv məlumatı köməkçidir: alınmasa, masalar yenə işləyir.
+      const upcoming = await getReservations(currentSession.accessToken, new Date(Date.now() - 6 * HOUR), new Date(Date.now() + 6 * HOUR)).catch(() => []);
+      setReservations(upcoming.filter((item) => item.status === CONFIRMED || item.status === SEATED));
     } catch (reason) {
       const status = reason instanceof Error && 'status' in reason ? Number((reason as Error & { status: number }).status) : 0;
       if (status === 401) {
@@ -69,6 +86,31 @@ export default function TablesScreen() {
 
   // Ekrana hər qayıdanda yeniləyirik ki, başqa ofisiantların açdığı masalar dərhal kilidli görünsün.
   useFocusEffect(useCallback(() => { void loadTables(); }, [loadTables]));
+
+  const toggleShift = async () => {
+    if (!session || onShift === null || shiftBusy) return;
+    setShiftBusy(true);
+    try {
+      setOnShift(await setShift(session.accessToken, !onShift));
+    } catch (reason) {
+      Alert.alert('Növbə dəyişmədi', reason instanceof Error ? reason.message : 'Yenidən cəhd et.');
+    } finally {
+      setShiftBusy(false);
+    }
+  };
+
+  const seat = async (reservation: TableReservation) => {
+    if (!session || seatingId) return;
+    setSeatingId(reservation.id);
+    try {
+      await seatReservation(session.accessToken, reservation.id);
+      await Promise.all([loadTables(), refresh()]);
+    } catch (reason) {
+      Alert.alert('Qeyd olunmadı', reason instanceof Error ? reason.message : 'Yenidən cəhd et.');
+    } finally {
+      setSeatingId(null);
+    }
+  };
 
   const openTable = (table: RestaurantTable, lockedBy: string | null) => {
     if (lockedBy) {
@@ -93,9 +135,9 @@ export default function TablesScreen() {
         <Pressable onPress={logout} accessibilityRole="button" style={styles.logoutButton}><Text style={styles.logoutText}>ÇIXIŞ</Text><Text style={styles.logoutArrow}>↗</Text></Pressable>
       </View>
       <View style={styles.heading}>
-        <View style={styles.headingTop}><Text style={styles.eyebrow}>XİDMƏT NÖVBƏSİ</Text><View style={styles.live}><View style={styles.liveDot} /><Text style={styles.liveText}>AKTİV</Text></View></View>
+        <View style={styles.headingTop}><Text style={styles.eyebrow}>XİDMƏT NÖVBƏSİ</Text>{onShift === null ? null : <Pressable onPress={() => void toggleShift()} disabled={shiftBusy} accessibilityRole="switch" accessibilityState={{ checked: onShift, busy: shiftBusy }} accessibilityLabel="Növbədəyəm" hitSlop={8} style={({ pressed }) => [styles.live, styles.shift, !onShift && styles.shiftOff, pressed && styles.tableCardPressed]}><View style={[styles.liveDot, !onShift && styles.liveDotOff]} /><Text style={[styles.liveText, !onShift && styles.liveTextOff]}>{onShift ? 'NÖVBƏDƏSƏN' : 'NÖVBƏNİ AÇ'}</Text></Pressable>}</View>
         <Text style={styles.title}>Salam, {greeting}.</Text>
-        <Text style={styles.subtitle}>Bu gün zalda hansı masalar var?</Text>
+        <Text style={styles.subtitle}>{onShift === false ? 'Növbədə deyilsən: yeni sifariş və rezerv sənə gəlmir.' : 'Bu gün zalda hansı masalar var?'}</Text>
       </View>
       <Pressable onPress={() => router.push('/orders' as Href)} accessibilityRole="button" accessibilityLabel={`Sifarişlərim: ${orders.length} açıq sifariş, ${pickupCount} yemək hazırdır`} style={({ pressed }) => [styles.ordersCard, pickupCount > 0 && styles.ordersCardHot, pressed && styles.tableCardPressed]}>
         <View style={[styles.ordersIcon, pickupCount > 0 && styles.ordersIconHot]}><Text style={[styles.ordersIconText, pickupCount > 0 && styles.ordersIconTextHot]}>{pickupCount > 0 ? pickupCount : orders.length}</Text></View>
@@ -110,6 +152,20 @@ export default function TablesScreen() {
         data={tables}
         keyExtractor={(table) => table.id}
         numColumns={2}
+        ListHeaderComponent={reservations.some((item) => item.status === CONFIRMED) ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.reservationScroll} contentContainerStyle={styles.reservationRow}>
+            {reservations.filter((item) => item.status === CONFIRMED).map((item) => (
+              <View key={item.id} style={styles.reservationCard}>
+                <Text style={styles.reservationTime}>◷ {clock(item.startsAt)} · Masa {item.tableNumber}</Text>
+                <Text style={styles.reservationName} numberOfLines={1}>{item.customerName} · {item.partySize} nəfər</Text>
+                {item.notes ? <Text style={styles.reservationNotes} numberOfLines={1}>“{item.notes}”</Text> : null}
+                <Pressable onPress={() => void seat(item)} disabled={seatingId !== null} accessibilityRole="button" accessibilityLabel={`${item.customerName} gəldi`} style={({ pressed }) => [styles.seatButton, pressed && styles.tableCardPressed]}>
+                  {seatingId === item.id ? <ActivityIndicator color="#f7f5ed" /> : <Text style={styles.seatText}>✓ Gəldi</Text>}
+                </Pressable>
+              </View>
+            ))}
+          </ScrollView>
+        ) : undefined}
         columnWrapperStyle={styles.tableRow}
         contentContainerStyle={styles.tableList}
         showsVerticalScrollIndicator={false}
@@ -118,12 +174,13 @@ export default function TablesScreen() {
           const lockedBy = item.currentWaiterId && item.currentWaiterId !== session?.userId ? (item.currentWaiterName || 'başqa ofisiant') : null;
           const myOrder = orders.find((order) => order.tableId === item.id);
           const selected = selectedId === item.id && !lockedBy;
-          const hint = lockedBy ? `🔒 ${lockedBy.toLocaleUpperCase('az')}` : myOrder ? `SƏNİN HESABIN · ${myOrder.totalAmount.toFixed(2)} ₼` : selected ? 'SEÇİLMİŞ MASA' : 'MASANI SEÇ';
+          const reservation = reservations.find((entry) => entry.tableId === item.id);
+          const hint = lockedBy ? `🔒 ${lockedBy.toLocaleUpperCase('az')}` : myOrder ? `SƏNİN HESABIN · ${myOrder.totalAmount.toFixed(2)} ₼` : reservation ? `◷ REZERV ${clock(reservation.startsAt)}` : selected ? 'SEÇİLMİŞ MASA' : 'MASANI SEÇ';
           return <Pressable accessibilityLabel={lockedBy ? `Masa ${item.number}, ${lockedBy} xidmət edir` : `Masa ${item.number}`} onPress={() => openTable(item, lockedBy)} style={({ pressed }) => [styles.tableCard, myOrder && styles.tableCardMine, lockedBy && styles.tableCardLocked, selected && styles.tableCardSelected, pressed && styles.tableCardPressed]}>
             <View style={styles.tableCardTop}><View style={[styles.tableNumberMark, selected && styles.tableNumberMarkSelected]}><Text style={[styles.tableNumberMarkText, selected && styles.tableNumberMarkTextSelected]}>{String(item.number).padStart(2, '0')}</Text></View><Text style={[styles.tableIndex, selected && styles.tableIndexSelected]}>{String(index + 1).padStart(2, '0')}</Text></View>
             <View style={styles.tableCardBottom}><View><Text style={[styles.tableLabel, selected && styles.tableLabelSelected]}>MASA</Text><Text style={[styles.tableNumber, selected && styles.tableNumberSelected]}>{item.number}</Text></View><View style={[styles.capacityBadge, selected && styles.capacityBadgeSelected]}><Text style={[styles.capacityIcon, selected && styles.capacityIconSelected]}>♧</Text><Text style={[styles.capacityText, selected && styles.capacityTextSelected]}>{item.capacity} yer</Text></View></View>
             <View style={[styles.tableCardRule, selected && styles.tableCardRuleSelected]} />
-            <Text numberOfLines={1} style={[styles.tableHint, myOrder && styles.tableHintMine, lockedBy && styles.tableHintLocked, selected && styles.tableHintSelected]}>{hint}</Text>
+            <Text numberOfLines={1} style={[styles.tableHint, !myOrder && reservation && styles.tableHintReserved, myOrder && styles.tableHintMine, lockedBy && styles.tableHintLocked, selected && styles.tableHintSelected]}>{hint}</Text>
           </Pressable>;
         }}
       />}
@@ -149,6 +206,10 @@ const styles = StyleSheet.create({
   live: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#829a5a' },
   liveText: { color: '#6c7e57', fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
+  shift: { paddingHorizontal: 11, paddingVertical: 8, borderWidth: 1, borderColor: '#b7c79a', backgroundColor: '#f1f5e6' },
+  shiftOff: { borderColor: '#e2b4a6', backgroundColor: '#f8ebe6' },
+  liveDotOff: { backgroundColor: colors.coral },
+  liveTextOff: { color: '#a24d38' },
   title: { marginTop: 15, color: '#26362d', fontFamily: 'Georgia', fontSize: 32, letterSpacing: -0.8 },
   subtitle: { marginTop: 7, color: colors.muted, fontSize: 13 },
   ordersCard: { minHeight: 74, flexDirection: 'row', alignItems: 'center', gap: 13, marginHorizontal: 20, marginBottom: 18, paddingHorizontal: 13, backgroundColor: colors.forest },
@@ -194,6 +255,15 @@ const styles = StyleSheet.create({
   tableCardRuleSelected: { backgroundColor: '#415144' },
   tableHint: { marginTop: 8, color: '#91978c', fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
   tableHintSelected: { color: '#d2ddc3' },
+  tableHintReserved: { color: '#b07b25' },
+  reservationScroll: { marginHorizontal: -20, marginBottom: 14 },
+  reservationRow: { gap: 10, paddingHorizontal: 20 },
+  reservationCard: { width: 230, gap: 4, padding: 13, borderWidth: 1, borderColor: '#e0c79a', backgroundColor: '#fcf4e6' },
+  reservationTime: { color: '#7a5a24', fontSize: 15, fontWeight: '700' },
+  reservationName: { color: '#5b4a27', fontSize: 14 },
+  reservationNotes: { color: '#8a6a34', fontSize: 13, fontStyle: 'italic' },
+  seatButton: { minHeight: 42, alignItems: 'center', justifyContent: 'center', marginTop: 6, backgroundColor: colors.forest },
+  seatText: { color: '#f7f5ed', fontSize: 14, fontWeight: '700' },
   tableHintMine: { color: '#4f6a36' },
   tableHintLocked: { color: '#7d8279' },
   centerState: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 34 },

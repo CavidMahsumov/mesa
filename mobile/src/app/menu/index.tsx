@@ -76,7 +76,8 @@ export default function MenuScreen() {
     }
   }, []);
 
-  useEffect(() => { void loadMenu(); }, [loadMenu]);
+  // İlk yükləmə effektdən sonrakı mikrotapşırıqda başlayır (effektin içində birbaşa setState olmasın).
+  useEffect(() => { void Promise.resolve().then(loadMenu); }, [loadMenu]);
 
   const selectedCategory = categories.find((category) => category.id === selectedCategoryId) ?? null;
   const query = search.trim().toLocaleLowerCase();

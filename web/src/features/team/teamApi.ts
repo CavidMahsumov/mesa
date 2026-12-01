@@ -26,6 +26,8 @@ export type StaffMember = {
   stationName: string | null
   isActive: boolean
   openOrderCount: number
+  // Yalnız ofisiant üçün; köhnə backend göndərməyə bilər.
+  isOnShift?: boolean
 }
 
 export type StaffCreate = { fullName: string; email: string; password: string; role: StaffRole; stationId: string | null }
@@ -42,6 +44,8 @@ export const updateStaffRole = (token: string, id: string, role: StaffRole, stat
   authorizedRequest<StaffMember>(token, `/api/staff/${id}/role`, 'PUT', { role, stationId })
 export const setStaffActive = (token: string, id: string, isActive: boolean) =>
   authorizedRequest<StaffMember>(token, `/api/staff/${id}/active`, 'PUT', { isActive })
+export const setStaffShift = (token: string, id: string, onShift: boolean) =>
+  authorizedRequest<StaffMember>(token, `/api/staff/${id}/shift`, 'PUT', { onShift })
 export const resetStaffPassword = (token: string, id: string, password: string) =>
   authorizedRequest<void>(token, `/api/staff/${id}/password`, 'PUT', { password })
 

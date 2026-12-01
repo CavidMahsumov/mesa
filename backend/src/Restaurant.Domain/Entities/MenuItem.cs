@@ -15,6 +15,9 @@ public class MenuItem
     public bool IsActive { get; private set; }
     // null = kateqoriyanın məntəqəsi
     public Guid? StationId { get; private set; }
+    // Hədiyyə qiyməti (balla); null = bu yemək balla alınmır.
+    public const int MaxRewardPoints = 100000;
+    public int? RewardPoints { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? UpdatedAt { get; private set; }
 
@@ -90,6 +93,15 @@ public class MenuItem
     public void SetActive(bool isActive)
     {
         IsActive = isActive;
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    public void SetRewardPoints(int? points)
+    {
+        if (points is < 1 or > MaxRewardPoints)
+            throw new ArgumentOutOfRangeException(nameof(points), $"Hədiyyə qiyməti 1–{MaxRewardPoints} bal arasında olmalıdır.");
+
+        RewardPoints = points;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 

@@ -9,9 +9,9 @@ namespace Restaurant.Application.Features.Tables.Dtos
     public sealed record CustomerTableDto
     (
       Guid TableId,
-      int Tablenumber,
+      int TableNumber,
       int Capacity,
-      Guid RestauranId,
+      Guid RestaurantId,
       string RestaurantName
     );
 }

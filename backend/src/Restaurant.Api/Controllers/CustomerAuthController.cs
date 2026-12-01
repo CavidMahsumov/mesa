@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Restaurant.Application.Features.Auth;
 using Restaurant.Application.Features.Customers;
 
@@ -9,14 +10,17 @@ namespace Restaurant.Api.Controllers;
 public sealed class CustomerAuthController(ICustomerAuthService customerAuth) : ControllerBase
 {
     [HttpPost("register")]
+    [EnableRateLimiting("register")]
     public async Task<IActionResult> Register(CustomerRegisterRequest request, CancellationToken cancellationToken) =>
         ToResult(await customerAuth.RegisterAsync(request, cancellationToken));
 
     [HttpPost("login")]
+    [EnableRateLimiting("login")]
     public async Task<IActionResult> Login(CustomerLoginRequest request, CancellationToken cancellationToken) =>
         ToResult(await customerAuth.LoginAsync(request, cancellationToken));
 
     [HttpPost("guest")]
+    [EnableRateLimiting("register")]
     public async Task<IActionResult> Guest(CustomerGuestRequest request, CancellationToken cancellationToken) =>
         ToResult(await customerAuth.GuestAsync(request, cancellationToken));
 

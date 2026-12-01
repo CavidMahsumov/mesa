@@ -1,0 +1,77 @@
+.rsv-off-note { margin: 18px 0 0; padding: 12px 16px; border-left: 3px solid #b07b25; background: #fcf4e6; color: #7a5a24; font-size: 14px; }
+
+.rsv-day-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 26px; }
+.rsv-day-nav b { min-width: 220px; padding: 0 8px; color: #26352d; font: 500 20px Georgia, serif; text-align: center; }
+.rsv-day-nav button, .rsv-day-nav input { min-height: 42px; padding: 0 14px; border: 1px solid #d7dbcc; background: #fbfbf8; color: #293a30; font: 600 14px Inter, system-ui, sans-serif; cursor: pointer; }
+.rsv-day-nav button:hover { border-color: #b7c79a; }
+.rsv-day-nav .rsv-today { background: #eef3e0; color: #3c522a; }
+.rsv-day-nav input { margin-left: auto; }
+.rsv-summary-issue { border-color: #e2b4a6 !important; background: #f8ebe6 !important; }
+.rsv-summary-issue b { color: #a24d38 !important; }
+
+.rsv-list { display: grid; gap: 12px; margin-top: 20px; }
+.rsv-card { display: grid; grid-template-columns: 140px minmax(0, 1fr); border: 1px solid #e3e4dc; background: #fbfbf8; }
+.rsv-card-late { border-color: #e0c79a; }
+.rsv-card-issue { border-color: #e2b4a6; }
+.rsv-time { display: flex; flex-direction: column; gap: 4px; padding: 18px 16px; background: #f1f3ea; }
+.rsv-card-late .rsv-time { background: #fcf4e6; }
+.rsv-time b { color: #1d2a24; font: 600 30px/1 Georgia, serif; font-variant-numeric: tabular-nums; }
+.rsv-time small { color: #7a8075; font-size: 13px; }
+.rsv-time em { margin-top: auto; color: #7a5a24; font-size: 13px; font-style: normal; font-weight: 700; }
+.rsv-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px 18px; }
+.rsv-body header { display: flex; align-items: center; gap: 14px; }
+.rsv-body header > div { min-width: 0; }
+.rsv-body h3 { margin: 0; color: #26352d; font: 500 19px Georgia, serif; overflow-wrap: anywhere; }
+.rsv-body header small { color: #7a8075; font-size: 13px; }
+.rsv-body header a { color: #4f6a36; }
+.rsv-table { display: grid; place-items: center; flex-shrink: 0; min-width: 52px; padding: 6px 8px; background: #293a30; color: #f7f5ed; }
+.rsv-body .rsv-table small { color: #c8d995; font-size: 9px; font-weight: 700; letter-spacing: 1.2px; }
+.rsv-table b { font: 600 20px/1.1 Georgia, serif; }
+.rsv-status { margin-left: auto; flex-shrink: 0; padding: 5px 9px; font-size: 11px; font-style: normal; font-weight: 700; letter-spacing: .8px; }
+.rsv-status-wait { background: #fcf4e6; color: #7a5a24; }
+.rsv-status-seated { background: #d9e2bf; color: #3c522a; }
+.rsv-status-done { background: #eceee6; color: #5d665a; }
+.rsv-status-off { background: #f8ebe6; color: #a24d38; }
+.rsv-notes { margin: 0; color: #5d665a; font-size: 14px; font-style: italic; overflow-wrap: anywhere; }
+.rsv-payment { margin: 0; color: #4f6a36; font-size: 14px; font-weight: 600; }
+.rsv-items { padding: 10px 12px; background: #f5f5f1; color: #30372f; font-size: 14px; }
+.rsv-items span, .rsv-items small { display: block; }
+.rsv-items small { margin-top: 4px; color: #7a8075; font-size: 13px; }
+.rsv-issue { margin: 0; padding: 10px 12px; background: #f8ebe6; color: #a24d38; font-size: 14px; font-weight: 600; }
+.rsv-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rsv-btn { min-height: 40px; padding: 0 16px; border: 1px solid #d7dbcc; background: #fbfbf8; color: #293a30; font: 600 14px Inter, system-ui, sans-serif; cursor: pointer; }
+.rsv-btn:hover:not(:disabled) { border-color: #b7c79a; }
+.rsv-btn:disabled { opacity: .5; cursor: wait; }
+.rsv-btn-main { border-color: #293a30; background: #293a30; color: #f7f5ed; }
+.rsv-btn-danger { color: #a24d38; }
+.rsv-btn-danger:hover:not(:disabled) { border-color: #e2b4a6; background: #f8ebe6; }
+
+.rsv-closed { margin-top: 28px; }
+.rsv-closed h2 { margin: 0 0 10px; color: #26352d; font: 500 20px Georgia, serif; }
+.rsv-closed ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.rsv-closed li { display: grid; grid-template-columns: 60px minmax(0, 1fr) auto minmax(150px, auto); align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid #e9eae3; background: #fbfbf8; color: #5d665a; font-size: 14px; }
+.rsv-closed li small { color: #7a8075; font-size: 13px; text-align: right; }
+
+.rsv-end-field input { font-size: 18px !important; }
+.rsv-settings { display: grid; gap: 8px; margin-top: 16px; }
+.rsv-settings label { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 12px; border: 1px solid #e3e4dc; background: #fbfbf8; color: #26352d; font-size: 14px; font-weight: 600; text-align: left; }
+.rsv-settings small { display: block; margin-top: 2px; color: #7a8075; font-size: 12px; font-weight: 400; }
+.rsv-setting-input { display: flex; align-items: center; gap: 8px; }
+.rsv-setting-input input { width: 90px; min-height: 40px; padding: 0 10px; border: 1px solid #d7dbcc; background: #fff; color: #1d2a24; font: 600 17px Georgia, serif; text-align: right; }
+.rsv-setting-input i { min-width: 34px; color: #7a8075; font-size: 13px; font-style: normal; }
+.rsv-settings .rsv-setting-bad { border-color: #e2b4a6; }
+.rsv-settings .rsv-setting-bad small { color: #a24d38; }
+
+@media (max-width: 760px) {
+  .rsv-day-nav b { order: -1; width: 100%; padding: 0; text-align: left; }
+  .rsv-day-nav input { flex: 1; margin-left: 0; }
+  .rsv-card { grid-template-columns: minmax(0, 1fr); }
+  .rsv-time { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 10px; padding: 12px 16px; }
+  .rsv-time em { margin: 0 0 0 auto; }
+  .rsv-body header { flex-wrap: wrap; }
+  .rsv-status { margin-left: 0; }
+  .rsv-btn { flex: 1; }
+  .rsv-closed li { grid-template-columns: 56px minmax(0, 1fr); }
+  .rsv-closed li em { justify-self: start; grid-column: 2; }
+  .rsv-closed li small { grid-column: 2; text-align: left; }
+}

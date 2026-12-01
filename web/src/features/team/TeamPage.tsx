@@ -8,7 +8,7 @@ import { useAuthStore } from '../auth/authStore'
 import { errorStatus } from '../kitchen/kitchenApi'
 import {
   createStaff, createStation, DEFAULT_STATION_ICON, generatePassword, getStaff, getStations, KITCHEN_STATION,
-  PASSWORD_RULES, positionFromKey, positionKey, positionOptions, resetStaffPassword, setStaffActive, setStationActive,
+  PASSWORD_RULES, positionFromKey, positionKey, positionOptions, resetStaffPassword, setStaffActive, setStaffShift, setStationActive,
   STATION_ICONS, stationLabel, teamErrorMessage, updateStaffRole, updateStation,
   type PositionOption, type StaffCreate, type StaffMember, type Station, type StationWrite,
 } from './teamApi'
@@ -118,6 +118,12 @@ export default function TeamPage() {
       setNotice({ text: member.isActive ? `${member.fullName} deaktiv edildi — artıq daxil ola bilməz.` : `${member.fullName} yenidən aktivdir — daxil ola bilər.`, tone: 'success' })
     },
     onError: fail('Vəziyyəti dəyişmək alınmadı.'),
+    onSettled: refresh,
+  })
+  const shiftMutation = useMutation({
+    mutationFn: (member: StaffMember) => setStaffShift(token, member.id, member.isOnShift === false),
+    onSuccess: (_, member) => setNotice({ text: member.isOnShift === false ? `${member.fullName} növbədədir — QR sifarişləri ona da düşəcək.` : `${member.fullName} növbədən çıxdı — yeni masa ona verilməyəcək.`, tone: 'success' }),
+    onError: fail('Növbəni dəyişmək alınmadı.', 'Ofisiantın açıq masası var. Əvvəlcə Sifarişlərdə masanı başqasına ötür.'),
     onSettled: refresh,
   })
   const passwordMutation = useMutation({
@@ -373,6 +379,9 @@ export default function TeamPage() {
               </div>
 
               <div className="stk-actions">
+                {member.isActive && member.role === 'Waiter' && member.isOnShift !== undefined && (
+                  <button type="button" className="stk-act" disabled={shiftMutation.isPending} onClick={() => shiftMutation.mutate(member)} title={member.isOnShift ? 'Növbədən çıxar' : 'Növbəyə əlavə et'}>{member.isOnShift ? '● Növbədə' : '○ Növbədə deyil'}</button>
+                )}
                 {member.isActive ? <span className="stk-badge stk-badge-ok">AKTİV</span> : <span className="stk-badge stk-badge-inactive">DEAKTİV</span>}
                 <button type="button" className="stk-act" onClick={() => setPasswordFor(member)} title="İşçi şifrəsini unudubsa, yenisini ver">⚿ Şifrə</button>
                 {member.isActive ? (

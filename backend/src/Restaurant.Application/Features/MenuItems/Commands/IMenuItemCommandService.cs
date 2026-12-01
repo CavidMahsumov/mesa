@@ -26,6 +26,19 @@ namespace Restaurant.Application.Features.MenuItems.Commands
             bool isAvailable,
             CancellationToken cancellationToken = default);
 
+        // points = null — yemək hədiyyə siyahısından çıxır.
+        Task<bool> SetRewardPointsAsync(
+            Guid tenantId,
+            Guid menuItemId,
+            int? points,
+            CancellationToken cancellationToken = default);
+
+        // Bir neçə yeməyin bal qiyməti birlikdə: biri səhvdirsə, heç biri yazılmır.
+        Task SetRewardPointsAsync(
+            Guid tenantId,
+            IReadOnlyDictionary<Guid, int?> pointsByMenuItemId,
+            CancellationToken cancellationToken = default);
+
         Task<bool> DeactivateAsync(
             Guid tenantId,
             Guid menuItemId,
